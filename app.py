@@ -22,7 +22,7 @@ from microgrid.config import ALL_SITES, SimConfig
 from microgrid.controller import CONTROLLERS
 from microgrid.cosim import run_all_network
 from microgrid.grid_osm import load_power_data
-from microgrid.grid_topology import site_gpz
+from microgrid.grid_topology import deenergized_stations, site_gpz
 from microgrid.map_view import build_deck
 from microgrid.metrics_evaluator import energy_balance_residuals, kpi_table, kpis, network_summary
 from microgrid.plots import (plot_contract_sweep, plot_cost_breakdown, plot_grid_comparison, plot_kpi_bars,
@@ -49,6 +49,17 @@ def simulate(sites_t: tuple, cfg: SimConfig):
     if cfg.network:
         return run_all_network(list(sites_t), cfg)
     return run_all(list(sites_t), cfg), {}
+
+
+@st.cache_data(show_spinner=False)
+def outage_station_options() -> tuple[list[str], list[str]]:
+    """Stacje, które można wyłączyć: stacje PSE (SE) i wszystkie GPZ dzielnicowe (dane OSM)."""
+    data = load_power_data()
+    if data is None:
+        return [], []
+    se = sorted(s.name for s in data.substations if s.kind == "pse")
+    gpz = sorted(s.name for s in data.substations if s.kind == "gpz" and s.name.startswith("GPZ "))
+    return se, gpz
 
 
 @st.cache_data(show_spinner=False)
@@ -110,7 +121,7 @@ def main() -> None:
         pv_mult = st.slider("Mnożnik PV", 1.0, 10.0, 1.0, step=0.5, key="pv_mult",
                             help="Mnoży produkcję PV wszystkich węzłów – scenariusze nasycenia sieci fotowoltaiką.")
 
-        st.header("Awaria sieci (GPZ)")
+        st.header("Awaria sieci (GPZ / SE)")
         outage = st.toggle("⚠️ Symuluj awarię / blackout", value=False,
                            help="Brak zasilania z GPZ – węzły pracują wyspowo (P_grid = 0). Deficyt: BESS → "
                                 "ograniczenie ładowania EV → V2G → odciążenie odbiorów; nadwyżka: BESS → EV → "
@@ -122,12 +133,23 @@ def main() -> None:
                             help="Np. planowane wyłączenie OSD. MPC (D) zawczasu ładuje BESS; pozostałe strategie "
                                  "nie korzystają z prognoz.")
         site_gpzs = gpz_of_sites()
-        # węzły wybrane w sekcji „Lokalizacja” (widget niżej – wartość z poprzedniego przebiegu skryptu)
+        se_opts, all_gpz = outage_station_options()
+        # GPZ węzłów wybranych w sekcji „Lokalizacja” na początku listy (wartość z poprzedniego przebiegu)
         sel_sites = st.session_state.get("sites_chosen") or [s.name for s in ALL_SITES]
-        gpz_opts = sorted({site_gpzs[n] for n in sel_sites if n in site_gpzs})
-        out_gpz = st.multiselect("GPZ objęte awarią", gpz_opts, key="outage_gpz", disabled=not outage,
-                                 help="Puste = awaria wszystkich GPZ (blackout). Wybrane stacje: węzły pod nimi "
-                                      "pracują wyspowo, pozostałe normalnie; przy sieci rozpływ bez tych stacji.")
+        node_gpz = sorted({site_gpzs[n] for n in sel_sites if n in site_gpzs})
+        gpz_opts = se_opts + node_gpz + [g for g in all_gpz if g not in node_gpz]
+        no_kse = st.checkbox("Utrata sieci krajowej (wszystkie SE)", key="outage_all_se", disabled=not outage,
+                             help="Awaria stacji PSE Skawina, Wanda i Lubocza: sieć 110 kV Krakowa bez zasilania "
+                                  "z KSE. Elektrociepłownia nie podtrzymuje wyspy miasta (kolejny etap modelu), "
+                                  "więc wszystkie GPZ tracą napięcie.")
+        out_gpz = st.multiselect("Stacje objęte awarią (SE i GPZ)", gpz_opts, key="outage_gpz",
+                                 disabled=not outage or no_kse,
+                                 help="Puste = awaria wszystkich GPZ (blackout). Wybrane stacje tracą napięcie "
+                                      "(z przelotem linii 110 kV); GPZ odcięte przez to od wszystkich stacji PSE też. "
+                                      "Węzły pod GPZ bez napięcia pracują wyspowo, pozostałe normalnie; "
+                                      "przy sieci rozpływ bez tych stacji. Na początku listy: stacje PSE i GPZ węzłów.")
+        if no_kse:
+            out_gpz = list(se_opts)
 
         st.header("Farma wiatrowa poza miastem")
         farm = st.radio("Wariant", ["none", "ppa", "gpz"], key="farm",
@@ -256,9 +278,17 @@ def main() -> None:
                        delta_color="inverse" if better_low else "normal")
         if cfg.outage_start_h is not None:
             t0 = pd.Timestamp(cfg.start) + pd.Timedelta(hours=cfg.outage_start_h)
-            st.warning(f"⚠️ Awaria GPZ {t0:%d.%m %H:%M} – "
-                       f"{t0 + pd.Timedelta(hours=cfg.outage_dur_h):%d.%m %H:%M}: praca wyspowa"
-                       f"{' (zapowiedziana)' if cfg.outage_announced else ' (nagła)'}.")
+            if cfg.outage_gpz:
+                pdata = load_power_data()  # stacje bez linii w OSM są poza siecią także bez awarii – pomijamy je
+                dead = deenergized_stations(pdata, frozenset(cfg.outage_gpz)) - deenergized_stations(pdata, frozenset())
+                hit = sorted(n for n, g in gpz_of_sites().items() if g in dead and n in {x.name for x in sites})
+                scope = (f"stacje {', '.join(cfg.outage_gpz)}; bez napięcia {len(dead)} stacji, "
+                         f"węzły w pracy wyspowej: {', '.join(hit) if hit else 'brak'}")
+            else:
+                scope = "wszystkie GPZ (blackout)"
+            st.warning(f"⚠️ Awaria {t0:%d.%m %H:%M} – "
+                       f"{t0 + pd.Timedelta(hours=cfg.outage_dur_h):%d.%m %H:%M}"
+                       f"{' (zapowiedziana)' if cfg.outage_announced else ' (nagła)'}: {scope}.")
             cols = st.columns(4)
             for col, m in zip(cols, ["Awaria GPZ [h]", "ENS [kWh]", "ENS [%]", "Ograniczenie OZE [kWh]"]):
                 delta = k_now[m] - k_base[m]

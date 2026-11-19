@@ -205,3 +205,24 @@ def test_coordinate_nan_feeder_nie_maskuje_przeciazenia_transformatora():
     res = SimpleNamespace(v_node={"x": 1.0}, feeder_loading={"x": float("nan")}, trafo_loading={"x": 130.0})
     out = coordinate({"x": prop}, res, SimpleNamespace(site_names=["x"]))
     assert out.get("x", 0.0) != 0.0
+
+
+def test_outage_of_all_se_islands_every_node():
+    """Utrata sieci krajowej (wszystkie SE): każdy węzeł pracuje wyspowo, rozpływ pominięty, bez wyjątków."""
+    cfg = dataclasses.replace(CFG, outage_start_h=10.0, outage_dur_h=3.0,
+                              outage_gpz=("SE Skawina", "SE Wanda", "SE Lubocza"))
+    res, net = run_network(list(ALL_SITES[:3]), "C", cfg)
+    out = ~cfg.grid_available()
+    for r in res.values():
+        assert not r.ts["grid_ok"][out].any() and r.ts["grid_ok"][~out].all()
+        assert (r.ts["p_grid"][out].abs() < 1e-6).all()
+    assert not net.pf_ok[out].any() and net.pf_ok[~out].all()
+
+
+def test_outage_of_one_se_keeps_city_nodes_supplied():
+    """Awaria SE Wanda: węzły miejskie zasilane z pozostałych SE (rozpływ policzony), węzły bez wysp."""
+    cfg = dataclasses.replace(CFG, outage_start_h=10.0, outage_dur_h=3.0, outage_gpz=("SE Wanda",))
+    res, net = run_network(list(ALL_SITES[:3]), "C", cfg)
+    for r in res.values():
+        assert r.ts["grid_ok"].all()
+    assert net.pf_ok.all()

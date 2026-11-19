@@ -60,16 +60,17 @@ def make_inputs(site: SiteConfig, cfg: SimConfig) -> tuple[dict[str, np.ndarray]
 
 
 def site_grid_available(site: SiteConfig, cfg: SimConfig) -> np.ndarray:
-    """Maska dostępności GPZ dla węzła: awaria dotyczy wszystkich (``outage_gpz`` puste)
-    albo tylko węzłów zasilanych z GPZ wymienionych w ``cfg.outage_gpz``."""
+    """Maska dostępności zasilania dla węzła: awaria dotyczy wszystkich (``outage_gpz`` puste) albo węzłów,
+    których GPZ jest bez napięcia przy awarii stacji z ``cfg.outage_gpz`` (GPZ lub SE) – wyłączony sam
+    albo odcięty od wszystkich działających stacji PSE."""
     if not cfg.outage_gpz:
         return cfg.grid_available()
     from .grid_osm import load_power_data
-    from .grid_topology import site_gpz
+    from .grid_topology import deenergized_stations, site_gpz
     data = load_power_data()
     if data is None:
         raise RuntimeError("Brak danych sieci WN (OSM) – nie można przypisać węzła do GPZ")
-    if site_gpz(site, data).name in cfg.outage_gpz:
+    if site_gpz(site, data).name in deenergized_stations(data, frozenset(cfg.outage_gpz)):
         return cfg.grid_available()
     return np.ones(cfg.n_steps, dtype=bool)
 

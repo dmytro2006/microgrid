@@ -150,12 +150,17 @@ class GridModel:
             ("gpz", self._gpz_bg_loads), ("feeder", self._feeder_bg_loads), ("node", self._node_loads))}
         self._sgen_pos = net.sgen.index.get_indexer([self._chp, self._ztpo, self._farm])
         self._gpz_trafo_pos = net.trafo.index.get_indexer(self._gpz_trafos)
+        # szyny 110 kV stacji i zasilanie z sieci krajowej (SE) – wyłączane przy awarii stacji
+        self._station_names = [s.name for s in subs]
+        self._station_bus_pos = net.bus.index.get_indexer([self._bus110[n] for n in self._station_names])
+        self._ext_names = net.ext_grid["name"].tolist()
         self._init = "auto"  # pierwszy krok / po braku zbieżności
 
     def set_step(self, p_node_kw: dict[str, float], bg: float, chp_kw: float, ztpo_kw: float,
                  farm_kw: float, gpz_out: frozenset[str]) -> None:
         """Ustawia moce kroku: ``p_node_kw`` > 0 pobór węzła (< 0 oddawanie), ``bg`` – mnożnik tła (0–1),
-        ``gpz_out`` – GPZ, których transformatory są wyłączone (awaria)."""
+        ``gpz_out`` – stacje objęte awarią (GPZ lub SE): cała stacja bez napięcia – szyna 110 kV (także przelot
+        linii), transformatory GPZ i zasilanie z sieci krajowej w SE są wyłączone."""
         net = self.net
         p = np.empty(len(net.load))
         q = np.zeros(len(net.load))
@@ -174,6 +179,10 @@ class GridModel:
         ins = net.trafo["in_service"].to_numpy(copy=True)
         ins[self._gpz_trafo_pos] = [n not in gpz_out for n in self.gpz_names]
         net.trafo["in_service"] = ins
+        bus_ins = net.bus["in_service"].to_numpy(copy=True)
+        bus_ins[self._station_bus_pos] = [n not in gpz_out for n in self._station_names]
+        net.bus["in_service"] = bus_ins
+        net.ext_grid["in_service"] = [n not in gpz_out for n in self._ext_names]
 
     def _runpp(self, init: str) -> None:
         with warnings.catch_warnings():
@@ -183,7 +192,11 @@ class GridModel:
             pp.runpp(self.net, init=init, numba=_NUMBA, calculate_voltage_angles=True)
 
     def solve(self) -> StepResult:
-        """Rozpływ mocy AC; brak zbieżności → ``pf_ok=False`` i wartości NaN (bez wyjątku)."""
+        """Rozpływ mocy AC; brak zbieżności lub brak zasilania z sieci krajowej (wszystkie SE w awarii)
+        → ``pf_ok=False`` i wartości NaN (bez wyjątku)."""
+        if not self.net.ext_grid["in_service"].any():
+            self._init = "auto"
+            return self._nan_result()
         tries = [self._init] if self._init != "results" else ["results", "flat"]
         for init in tries:
             try:

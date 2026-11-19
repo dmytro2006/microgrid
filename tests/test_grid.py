@@ -181,3 +181,15 @@ def test_ztpo_profile_constant():
     cfg = _cfg("synthetic")
     p = ztpo_profile(cfg)
     assert p.shape == (cfg.n_steps,) and np.allclose(p, ZTPO_KW)
+
+
+def test_deenergized_stations():
+    from microgrid.grid_topology import deenergized_stations
+    data = load_power_data()
+    se = frozenset({"SE Skawina", "SE Wanda", "SE Lubocza"})
+    gpz = {s.name for s in data.substations if s.name.startswith("GPZ ")}
+    assert gpz <= deenergized_stations(data, se)                       # utrata sieci krajowej
+    wanda = deenergized_stations(data, frozenset({"SE Wanda"}))
+    assert {"SE Wanda", "GPZ HS-5", "GPZ ZTPO"} <= wanda                # GPZ zasilane promieniowo z Wandy
+    assert "GPZ AGH" not in wanda and "SE Skawina" not in wanda
+    assert "GPZ AGH" in deenergized_stations(data, frozenset({"GPZ AGH"}))

@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .config import SiteConfig
 from .grid_osm import PowerData, Substation
@@ -51,6 +52,12 @@ def _key(p: tuple[float, float]) -> tuple[float, float]:
 
 
 def hv_branches(data: PowerData, snap_km: float = 0.4) -> list[Branch]:
+    """Lista gałęzi (kopia z pamięci podręcznej – dane OSM są niezmienne)."""
+    return list(_hv_branches(data, snap_km))
+
+
+@lru_cache(maxsize=8)
+def _hv_branches(data: PowerData, snap_km: float) -> tuple[Branch, ...]:
     """Gałęzie 110 kV między stacjami i rozgałęzieniami (linie 220/400 kV pomijane).
 
     Końce odcinków w promieniu ``snap_km`` od stacji należą do stacji. Punkt niebędący stacją, w którym
@@ -133,7 +140,32 @@ def hv_branches(data: PowerData, snap_km: float = 0.4) -> list[Branch]:
             a=name.get(a, a), b=name.get(b, b), length_km=_path_km(coords),
             cable=all(ln.cable for ln in lines), circuits=max(1, min(ln.circuits for ln in lines)),
             coords=tuple(coords)))
-    return branches
+    return tuple(branches)
+
+
+def deenergized_stations(data: PowerData, out: frozenset[str]) -> frozenset[str]:
+    """Stacje bez zasilania przy awarii stacji ``out`` (GPZ lub SE): same wyłączone stacje oraz te, które
+    straciły drogę liniami 110 kV do każdej działającej stacji PSE. Wyłączona stacja nie przenosi przepływu
+    (cała szyna 110 kV bez napięcia); rozgałęzienia linii są węzłami przelotowymi."""
+    return _deenergized(data, frozenset(out))
+
+
+@lru_cache(maxsize=64)
+def _deenergized(data: PowerData, out: frozenset[str]) -> frozenset[str]:
+    adj: dict = defaultdict(set)
+    for b in hv_branches(data):
+        if b.a in out or b.b in out:
+            continue
+        adj[b.a].add(b.b)
+        adj[b.b].add(b.a)
+    live = {s.name for s in data.substations if s.kind == "pse" and s.name not in out}
+    stack = list(live)
+    while stack:
+        for n in adj[stack.pop()]:
+            if n not in live:
+                live.add(n)
+                stack.append(n)
+    return frozenset(s.name for s in data.substations if s.name not in live)
 
 
 def site_gpz(site: SiteConfig, data: PowerData) -> Substation:

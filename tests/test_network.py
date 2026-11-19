@@ -90,3 +90,13 @@ def test_hv_power_direction(model):
     assert out > 100.0
     nan = _step(model, {AGH: -1e7})
     assert not nan.pf_ok and all(math.isnan(p) for p in nan.hv_p_mw)
+
+
+def test_se_outage_reroutes_supply(model):
+    """Awaria SE Skawina: zasilanie z pozostałych SE, węzły miejskie dalej zasilone; wszystkie SE → brak rozpływu."""
+    r = _step(model, gpz_out=frozenset({"SE Skawina"}))
+    assert r.pf_ok and r.pse_import_kw > 100_000
+    assert all(not math.isnan(v) for v in r.v_node.values())
+    r_all = _step(model, gpz_out=frozenset({"SE Skawina", "SE Wanda", "SE Lubocza"}))
+    assert not r_all.pf_ok
+    assert _step(model).pf_ok  # po przywróceniu sieć liczy się znowu

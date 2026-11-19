@@ -8,7 +8,7 @@ import pydeck as pdk
 
 from .config import WIND_FARM_SITE
 from .grid_osm import PowerData, load_power_data
-from .grid_topology import nearest_district_gpz, site_gpz
+from .grid_topology import deenergized_stations, nearest_district_gpz, site_gpz
 from .simulation import Results
 
 MAP_STYLE = "https://tiles.openfreemap.org/styles/positron"  # OpenFreeMap: OSM, bez klucza
@@ -76,7 +76,8 @@ def _gpz_xy(data: PowerData | None, name: str) -> tuple[float, float] | None:
 
 
 def outage_gpzs(results: list[Results], k: int, data: PowerData | None) -> set[str]:
-    """Nazwy GPZ objętych awarią w kroku k: GPZ węzłów bez zasilania + ``cfg.outage_gpz`` w oknie awarii."""
+    """Stacje bez napięcia w kroku k: GPZ węzłów bez zasilania + w oknie awarii stacje z ``cfg.outage_gpz``
+    i stacje przez nie odcięte od sieci krajowej."""
     out: set[str] = set()
     if data is None:
         return out
@@ -85,7 +86,7 @@ def outage_gpzs(results: list[Results], k: int, data: PowerData | None) -> set[s
             out.add(site_gpz(r.site, data).name)
     cfg = results[0].cfg
     if cfg.outage_gpz and not bool(cfg.grid_available()[k]):
-        out |= set(cfg.outage_gpz)
+        out |= set(deenergized_stations(data, frozenset(cfg.outage_gpz)))
     return out
 
 

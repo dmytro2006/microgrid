@@ -18,7 +18,7 @@ import numpy as np
 
 from .config import WIND_FARM_SITE
 from .grid_osm import PowerData, load_power_data
-from .grid_topology import site_gpz
+from .grid_topology import deenergized_stations, site_gpz
 from .map_view import (
     GREY,
     NODE_COLORS,
@@ -74,7 +74,7 @@ def _grid_payload(results: list[Results], step: int, data: PowerData, nr) -> dic
             grid["flow"] = [[None if x != x else float(x) for x in row] for row in fp.tolist()]
     cfg = results[0].cfg
     if cfg.outage_gpz:
-        grid["out_gpz"] = list(cfg.outage_gpz)
+        grid["out_gpz"] = sorted(deenergized_stations(data, frozenset(cfg.outage_gpz)))
         grid["out_mask"] = (~cfg.grid_available()[::step]).astype(int).tolist()
     return grid
 

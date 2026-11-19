@@ -20,6 +20,12 @@ Wszystkie zmiany na gałęzi `feature/real-data-animations` względem `master` (
   (`network_control`) → zapis. Koordynator koryguje węzeł z naruszeniem (U poza 0,90–1,10 p.u., linia 15 kV
   lub transformator > 100%): przy eksporcie BESS → EV → ograniczenie PV/wiatru, przy poborze BESS → dławienie EV.
   Naruszenia na 110 kV są tylko raportowane.
+- **Awaria dowolnych stacji: GPZ i SE** (`SimConfig.outage_gpz` – nazwy stacji). Wyłączona stacja traci napięcie
+  w całości (szyna 110 kV z przelotem linii, transformatory GPZ, a w SE – zasilanie z KSE). GPZ odcięte przez to
+  od wszystkich działających stacji PSE też tracą zasilanie (`grid_topology.deenergized_stations`), a węzły pod
+  nimi pracują wyspowo. Np. awaria SE Wanda odcina GPZ HS-3, HS-5, HS-6 i ZTPO (rejon huty), awaria SE Skawina –
+  Borek Szlachecki i Skawina Huta; reszta miasta zasilana z pozostałych SE. Opcja „Utrata sieci krajowej
+  (wszystkie SE)” – całe miasto bez napięcia (wyspy miasta wokół EC Łęg i SCO – kolejny etap).
 - **Mnożnik PV** (`SimConfig.pv_multiplier`) i **awaria wybranych GPZ** (`SimConfig.outage_gpz`): węzły pod
   wyłączonym GPZ pracują wyspowo, pozostałe normalnie, rozpływ bez wyłączonej stacji.
 - KPI węzła: `U min/max [p.u.]`, `Obc. linii SN max [%]`, `Obc. transf. max [%]`,
