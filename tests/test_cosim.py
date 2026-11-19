@@ -158,6 +158,8 @@ def test_static_map_shows_real_network(all_c):
     deck = json.dumps(json.loads(build_deck(rs, 50, nr=nr).to_json()), ensure_ascii=False)
     assert "SE Skawina" in deck and "GPZ AGH" in deck
     assert "połączenie zastępcze (luka w OSM)" in deck
+    assert " MW" in deck and "→" in deck  # moc i kierunek przepływu w tooltipie gałęzi 110 kV
+    assert nr.hv_p_mw.shape == nr.hv_loading.shape
     assert "GPZ – sieć nadrzędna" not in deck
     assert "SE Skawina" in build_deck(rs, 50).to_json()  # bez rozpływu też widać sieć
 
@@ -177,6 +179,9 @@ def test_animated_map_has_grid_payload(all_c):
     assert len(d["grid"]["load"]) == len(d["times"])
     assert len(d["grid"]["load"][0]) == len(nr.branches)
     assert "gpz" not in d  # brak umownego GPZ
+    flow = d["grid"]["flow"]  # moc ze znakiem [MW] na gałęziach 110 kV w każdej klatce
+    assert len(flow) == len(d["times"]) and len(flow[0]) == len(nr.branches)
+    assert max(abs(x) for x in flow[0] if x is not None) > 1.0
     assert "SE Skawina" in animated_map_html(rs)
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pydeck as pdk
 
 from .config import WIND_FARM_SITE
@@ -257,24 +259,54 @@ def station_data(data: PowerData, out_gpz: set[str] = frozenset(), nr=None, k: i
     return out
 
 
+def _arrow(path: list[list[float]], forward: bool) -> tuple[list[float], float]:
+    """Środek ścieżki [lon, lat] i kąt strzałki [°, przeciwnie do ruchu wskazówek] wzdłuż ścieżki
+    (``forward`` = od pierwszego do ostatniego punktu)."""
+    kx = math.cos(math.radians(50.05))
+    seg = [math.hypot((b[0] - a[0]) * kx, b[1] - a[1]) for a, b in zip(path, path[1:])]
+    half, acc = sum(seg) / 2, 0.0
+    for (a, b), d in zip(zip(path, path[1:]), seg):
+        if acc + d >= half and d > 0:
+            t = (half - acc) / d
+            mid = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+            ang = math.degrees(math.atan2(b[1] - a[1], (b[0] - a[0]) * kx))
+            return mid, ang if forward else ang + 180.0
+        acc += d
+    return path[0], 0.0
+
+
 def grid_layers(data: PowerData, nr=None, k: int = 0, results: list[Results] | None = None) -> list[pdk.Layer]:
     """Warstwy prawdziwej sieci WN Krakowa: linie OSM (wg napięcia), gałęzie modelu 110 kV (wg obciążenia
     w kroku k, zastępcze półprzezroczyste), stacje, linie 15 kV węzeł → GPZ (wg obciążenia w kroku k)."""
     layers = [pdk.Layer("PathLayer", grid_lines_data(data), get_path="path", get_color="color",
                         get_width=2, width_units="pixels", pickable=True)]
     if nr is not None:
-        branches = []
+        branches, arrows = [], []
+        hv_p = getattr(nr, "hv_p_mw", None)
         for i, b in enumerate(nr.branches):
             load = float(nr.hv_loading[k, i])
+            p_mw = float(hv_p[k, i]) if hv_p is not None else float("nan")
             color = _load_color(load / 100.0) if load == load else GREY + [200]
             if b.synthetic:
                 color = color[:3] + [110]
             info = f"{b.length_km:.1f} km · " + (f"obciążenie {load:.0f}%" if load == load else "brak rozpływu")
+            if p_mw == p_mw:  # kierunek przepływu: > 0 = od a do b
+                src, dst = (b.a, b.b) if p_mw >= 0 else (b.b, b.a)
+                info += f"<br/>{src} → {dst}: {abs(p_mw):.1f} MW"
             if b.synthetic:
                 info += f" · {SYNTHETIC_NOTE}"
-            branches.append({"path": _path(b.coords), "color": color, "name": f"{b.a} – {b.b}", "info": info})
+            path = _path(b.coords)
+            branches.append({"path": path, "color": color, "name": f"{b.a} – {b.b}", "info": info})
+            if p_mw == p_mw and abs(p_mw) >= 0.5:
+                pos, ang = _arrow(path, p_mw >= 0)
+                arrows.append({"position": pos, "angle": ang, "color": color[:3] + [255], "text": "▶",
+                               "name": f"{b.a} – {b.b}", "info": info})
         layers.append(pdk.Layer("PathLayer", branches, get_path="path", get_color="color",
                                 get_width=4, width_units="pixels", pickable=True))
+        if arrows:  # strzałki kierunku przepływu w połowie każdej gałęzi
+            layers.append(pdk.Layer("TextLayer", arrows, get_position="position", get_text="text",
+                                    get_angle="angle", get_color="color", get_size=18, pickable=True,
+                                    character_set="auto", outline_width=2, outline_color=[255, 255, 255]))
     out_gpz = outage_gpzs(results, k, data) if results else set()
     if results:
         feeders = []

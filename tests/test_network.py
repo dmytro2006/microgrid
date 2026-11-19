@@ -78,3 +78,15 @@ def test_solve_speed(model):
     for k in range(50):
         _step(model, {AGH: 4.0 * k})
     assert time.perf_counter() - t0 < 5.0
+
+
+def test_hv_power_direction(model):
+    """Moc na liniach 110 kV ze znakiem: > 0 = przepływ od stacji ``a`` do ``b`` gałęzi."""
+    r = _step(model, chp_kw=CHP_P_MAX_KW)
+    assert len(r.hv_p_mw) == len(model.branches)
+    # przy pełnej mocy EC Łęg energia wypływa z Łęgu: suma mocy wychodzących z Łęgu > 0
+    out = sum(p if b.a == "GPZ Łęg" else -p for b, p in zip(model.branches, r.hv_p_mw)
+              if "GPZ Łęg" in (b.a, b.b))
+    assert out > 100.0
+    nan = _step(model, {AGH: -1e7})
+    assert not nan.pf_ok and all(math.isnan(p) for p in nan.hv_p_mw)

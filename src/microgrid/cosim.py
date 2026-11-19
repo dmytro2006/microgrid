@@ -47,6 +47,7 @@ class NetworkResults:
     pf_ok: pd.Series                  # rozpływ policzony i zbieżny
     internal_exchange_kw: pd.Series   # min(Σ eksportów, Σ poborów) węzłów [kW]
     site_gpz: dict[str, str]
+    hv_p_mw: np.ndarray | None = None   # moc linii 110 kV [MW] (n_steps × n_branches); > 0 = od ``a`` do ``b``
 
 
 def pcc_kw(prop: Proposal) -> float:
@@ -144,6 +145,7 @@ class NetworkSim:
             self.farm = np.zeros(cfg.n_steps)
         n, nb = cfg.n_steps, len(self.model.branches)
         self.hv = np.full((n, nb), np.nan)
+        self.hvp = np.full((n, nb), np.nan)
         self.gpz = np.full((n, len(self.model.gpz_names)), np.nan)
         self.losses = np.full(n, np.nan)
         self.pse = np.full(n, np.nan)
@@ -178,6 +180,7 @@ class NetworkSim:
                         break
             self.pf_ok[k] = res.pf_ok
             self.hv[k] = res.hv_loading
+            self.hvp[k] = res.hv_p_mw
             self.gpz[k] = [res.gpz_loading[g] for g in model.gpz_names]
             self.losses[k] = res.losses_kw
             self.pse[k] = res.pse_import_kw
@@ -214,6 +217,7 @@ class NetworkSim:
         idx = pd.RangeIndex(cfg.n_steps)
         net = NetworkResults(
             strategy=self.strategy, times=times, branches=self.model.branches, hv_loading=self.hv,
+            hv_p_mw=self.hvp,
             gpz_loading=pd.DataFrame(self.gpz, columns=self.model.gpz_names, index=idx),
             losses_kw=pd.Series(self.losses, index=idx), pse_import_kw=pd.Series(self.pse, index=idx),
             chp_kw=pd.Series(self.chp, index=idx), pf_ok=pd.Series(self.pf_ok, index=idx),

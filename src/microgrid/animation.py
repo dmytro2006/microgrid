@@ -70,6 +70,10 @@ def _grid_payload(results: list[Results], step: int, data: PowerData, nr) -> dic
                             for b in nr.branches]
         hv = np.nan_to_num(nr.hv_loading[::step], nan=-1.0)
         grid["load"] = np.rint(hv).astype(int).tolist()
+        hv_p = getattr(nr, "hv_p_mw", None)
+        if hv_p is not None:  # moc ze znakiem [MW] (> 0 = od a do b); NaN → null
+            fp = np.round(hv_p[::step], 1)
+            grid["flow"] = [[None if x != x else float(x) for x in row] for row in fp.tolist()]
     cfg = results[0].cfg
     if cfg.outage_gpz:
         grid["out_gpz"] = list(cfg.outage_gpz)
@@ -219,7 +223,7 @@ legend.innerHTML = [['PV',C.PV],['Wiatr',C.Wiatr],['BESS',C.BESS],['Stacja EV',C
   .map(([n,c]) => `<div><i style="background:rgb(${{c}})"></i>${{n}}</div>`).join('') +
   (G ? Object.entries(G.volt).map(([v,c]) => `<div><i style="background:rgb(${{c}});border-radius:2px;height:4px"></i>linia ${{v}} kV (OSM)</div>`).join('') +
        '<div><i style="background:rgb(201,42,42);border-radius:2px"></i>stacja PSE</div>' +
-       (G.load ? '<div class="muted" style="color:#6b7785">linie 110 kV i 15 kV: zielony → czerwony = obciążenie<br>obwódka PCC: napięcie nN (zielona 0,95–1,05 p.u.)</div>' : '') : '') +
+       (G.load ? '<div class="muted" style="color:#6b7785">linie 110 kV i 15 kV: zielony → czerwony = obciążenie<br>fioletowe cząstki na 110 kV: kierunek i moc przepływu<br>obwódka PCC: napięcie nN (zielona 0,95–1,05 p.u.)</div>' : '') : '') +
   (D.farm ? `<div><i style="background:rgb(${{C.Farma}})"></i>farma wiatrowa (${{D.farm.variant === 'gpz' ? 'przy GPZ' : 'PPA'}})</div>` : '') +
   (D.chargers.length ? `<div><i style="background:rgb(132,94,247)"></i>ładowarki OSM (${{D.chargers.length}})</div>` : '') +
   '<div class="muted" style="color:#6b7785">kolor PCC: zielony → czerwony = |P_grid|/P_max<br>cząstki: kierunek i moc przepływu</div>';
@@ -310,16 +314,63 @@ const tiles = new deck.TileLayer({{
       desaturate: 0.75, tintColor: [255, 255, 255]}});
   }}
 }});
-function gridLayers(k, out) {{
+// cząstki energii na liniach 110 kV: pozycja wzdłuż łamanej (długości odcinków liczone raz)
+const hvGeom = G && G.branches ? G.branches.map(b => {{
+  const kx = Math.cos(50.05 * Math.PI / 180), seg = [];
+  let tot = 0;
+  for (let i = 1; i < b.path.length; i++) {{
+    const d = Math.hypot((b.path[i][0] - b.path[i - 1][0]) * kx, b.path[i][1] - b.path[i - 1][1]);
+    seg.push(d); tot += d;
+  }}
+  return {{seg, tot}};
+}}) : [];
+const hvPhase = [];
+function alongPath(i, t) {{
+  const P = G.branches[i].path, g = hvGeom[i];
+  let s = t * g.tot;
+  for (let j = 0; j < g.seg.length; j++) {{
+    if (s <= g.seg[j] || j === g.seg.length - 1) {{
+      const f = g.seg[j] > 0 ? Math.min(1, s / g.seg[j]) : 0;
+      return [P[j][0] + (P[j + 1][0] - P[j][0]) * f, P[j][1] + (P[j + 1][1] - P[j][1]) * f];
+    }}
+    s -= g.seg[j];
+  }}
+  return P[0];
+}}
+function hvDots(k, dt) {{
+  if (!G || !G.flow) return [];
+  const fl = G.flow[k], dots = [];
+  fl.forEach((p, i) => {{
+    if (p === null || Math.abs(p) < 0.5) return;
+    const v = 0.05 + 0.45 * Math.min(Math.abs(p), 200) / 200;           // prędkość ∝ moc
+    hvPhase[i] = ((hvPhase[i] || 0) + dt * v) % 1;
+    const n = Math.max(2, Math.round(hvGeom[i].tot * 111 / 0.8));         // ok. 1 cząstka / 800 m
+    for (let j = 0; j < n; j++) {{
+      let t = (hvPhase[i] + j / n) % 1;
+      if (p < 0) t = 1 - t;                                              // przepływ od b do a
+      dots.push({{pos: alongPath(i, t), r: 60 + 140 * Math.min(Math.abs(p), 200) / 200}});
+    }}
+  }});
+  return dots;
+}}
+function gridLayers(k, out, dt) {{
   if (!G) return [];
   const L = [new deck.PathLayer({{id: 'hv-osm', data: G.lines, getPath: d => d.path, getColor: d => d.c,
     getWidth: 2, widthUnits: 'pixels', pickable: true}})];
   if (G.load) {{   // gałęzie modelu 110 kV kolorowane obciążeniem w klatce k (-1 = brak rozpływu)
     const ld = G.load[k];
-    L.push(new deck.PathLayer({{id: 'hv-model', data: G.branches.map((b, i) => ({{...b, l: ld[i]}})),
+    const fl = G.flow ? G.flow[k] : null;
+    const hvName = (b, i) => {{
+      if (!fl || fl[i] === null) return b.name;
+      const ab = b.name.split(' (')[0].split(' – ');
+      return b.name + ' · ' + (fl[i] >= 0 ? ab[0] + ' → ' + ab[1] : ab[1] + ' → ' + ab[0]) + ': ' + Math.abs(fl[i]).toFixed(1) + ' MW';
+    }};
+    L.push(new deck.PathLayer({{id: 'hv-model', data: G.branches.map((b, i) => ({{...b, l: ld[i], name: hvName(b, i)}})),
       getPath: d => d.path, getWidth: 4, widthUnits: 'pixels', pickable: true,
       getColor: d => {{ const c = d.l < 0 ? [134, 142, 150, 200] : loadColor(d.l / 100); return d.syn ? c.slice(0, 3).concat(110) : c; }},
       updateTriggers: {{getColor: k}}}}));
+    L.push(new deck.ScatterplotLayer({{id: 'hv-dots', data: hvDots(k, dt), getPosition: d => d.pos,
+      getRadius: d => d.r, radiusUnits: 'meters', radiusMinPixels: 1.5, getFillColor: [124, 58, 237, 220]}}));
   }}
   L.push(new deck.ScatterplotLayer({{id: 'stations', data: G.stations, getPosition: d => d.pos, getRadius: d => d.r,
     radiusMinPixels: 4, getFillColor: d => out.has(d.id) ? [134, 142, 150, 235] : d.c, stroked: true,
@@ -333,7 +384,7 @@ function render(k, dt) {{
   const F = buildFrame(k, dt);
   deckgl.setProps({{layers: [
     tiles,
-    ...gridLayers(k, F.out),
+    ...gridLayers(k, F.out, dt),
     new deck.ScatterplotLayer({{id: 'osm', data: D.chargers, getPosition: d => d.pos, getRadius: 30,
       radiusMinPixels: 2.5, getFillColor: d => d.dc ? [174, 62, 201, 220] : [132, 94, 247, 160], pickable: true}}),
     new deck.LineLayer({{id: 'links', data: F.links, getSourcePosition: d => d.a, getTargetPosition: d => d.b,

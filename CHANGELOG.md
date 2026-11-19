@@ -26,6 +26,9 @@ Wszystkie zmiany na gałęzi `feature/real-data-animations` względem `master` (
   `Produkcja EC Łęg [MWh]`.
 - **Zdolność przyłączeniowa PV** (`analysis.hosting_capacity`, `hosting_capacity_table`): bisekcja po mocy PV
   węzła (1 doba, Δt = 15 min, bez koordynatora); liczą się tylko naruszenia, których nie ma przy PV = 0.
+- **Kierunek i moc przepływu na liniach 110 kV** (`NetworkResults.hv_p_mw`, > 0 = od stacji `a` do `b`): na mapie
+  statycznej strzałki w połowie gałęzi i „A → B: x MW” w podpowiedzi, w animacji fioletowe cząstki płynące
+  wzdłuż linii (prędkość ∝ moc).
 - **Mapy**: linie 110/220/400 kV i stacje z OSM, linie 15 kV węzeł–GPZ, kolor linii wg obciążenia,
   kolor węzła wg napięcia; zamiast umownego punktu zasilania – przepływ do własnego GPZ.
 - **Panel**: sekcja „Sieć” (przełącznik „Sieć 110/15 kV (rozpływ mocy)” – domyślnie włączony, „Koordynator

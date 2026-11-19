@@ -68,6 +68,7 @@ class StepResult:
     gpz_loading: dict[str, float]      # obciążenie transformatora GPZ [%]
     losses_kw: float                   # straty w liniach i transformatorach [kW]
     pse_import_kw: float               # pobór z sieci krajowej (stacje PSE) [kW]
+    hv_p_mw: np.ndarray = None         # moc czynna linii 110 kV [MW]; > 0 = przepływ od stacji ``a`` do ``b``
 
 
 class GridModel:
@@ -211,6 +212,7 @@ class GridModel:
             feeder_loading=dict(zip(self.site_names, np.fmax(fa, fb).tolist())),
             trafo_loading=dict(zip(self.site_names, node_tl.tolist())),
             hv_loading=ll[line_pos.get_indexer(self._hv_lines)].copy(),
+            hv_p_mw=net.res_line["p_from_mw"].to_numpy()[line_pos.get_indexer(self._hv_lines)].copy(),
             gpz_loading=dict(zip(self.gpz_names, gpz_tl.tolist())),
             losses_kw=float(losses),
             pse_import_kw=float(net.res_ext_grid["p_mw"].sum() * 1000),
@@ -222,5 +224,5 @@ class GridModel:
         return StepResult(
             pf_ok=False, v_node=dict(nodes), feeder_loading=dict(nodes), trafo_loading=dict(nodes),
             hv_loading=np.full(len(self.branches), nan), gpz_loading=dict.fromkeys(self.gpz_names, nan),
-            losses_kw=nan, pse_import_kw=nan,
+            losses_kw=nan, pse_import_kw=nan, hv_p_mw=np.full(len(self.branches), nan),
         )
