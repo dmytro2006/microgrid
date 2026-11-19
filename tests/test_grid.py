@@ -63,13 +63,14 @@ def test_branches_fixture():
     assert len(br) == 1
     exp = km(l1.coords[0], l1.coords[1]) + km(l2.coords[0], l2.coords[1])
     assert abs(br[0].length_km - exp) / exp < 0.01
-    assert {br[0].a, br[0].b} == {"A", "B"} and not br[0].synthetic
+    assert {br[0].a, br[0].b} == {"A", "B"}
 
 
 def _components(data):
     parent = {s.name: s.name for s in data.substations}
 
     def find(x):
+        parent.setdefault(x, x)  # rozgałęzienia linii też są węzłami
         while parent[x] != x:
             parent[x] = parent[parent[x]]
             x = parent[x]
@@ -97,9 +98,47 @@ def test_site_gpz_mapping():
         "Bieżanów-Prokocim": "GPZ Bieżanów", "Prądnik Biały": "GPZ Górka"}
 
 
-def test_synthetic_branches_marked():
-    br = hv_branches(load_power_data())
-    assert sum(b.synthetic for b in br) <= 10
+def test_t_junction_becomes_node():
+    """Kabel rozgałęziający się poza stacją: trzy gałęzie przez węzeł-rozgałęzienie, żadna nie przepada."""
+    from microgrid.grid_topology import is_junction
+    a, b, c = _fx_sub("A", 50.0, 20.0), _fx_sub("B", 50.0, 20.10), _fx_sub("C", 50.05, 20.05)
+    j = (50.0, 20.05)
+    lines = (HVLine("way/1", 110, True, 1, ((50.0, 20.0), j), ""),
+             HVLine("way/2", 110, True, 1, (j, (50.0, 20.10)), ""),
+             HVLine("way/3", 110, True, 1, (j, (50.025, 20.05), (50.05, 20.05)), ""),
+             HVLine("way/4", 110, False, 1, ((50.05, 20.05), (50.08, 20.2)), ""))  # ślepy koniec
+    br = hv_branches(PowerData((a, b, c), lines))
+    assert len(br) == 3
+    ends = [{x.a, x.b} for x in br]
+    assert all(len(e & {"A", "B", "C"}) == 1 for e in ends)
+    assert all(any(is_junction(n) for n in e) for e in ends)
+    for x in br:  # współrzędne biegną od a do b
+        start = {"A": (50.0, 20.0), "B": (50.0, 20.10), "C": (50.05, 20.05)}.get(x.a, j)
+        assert km(x.coords[0], start) < 1e-6
+
+
+def test_real_branches_only_and_all_gpz_connected():
+    """Bez połączeń zastępczych: każdy GPZ dzielnicowy łączy się z PSE prawdziwymi liniami OSM."""
+    data = load_power_data()
+    br = hv_branches(data)
+    assert all(len(b.coords) > 2 or b.length_km < 2 for b in br)  # brak prostych „łączników” stacja–stacja
+    parent: dict = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            x = parent[x]
+        return x
+
+    for b in br:
+        parent[find(b.a)] = find(b.b)
+    pse = {find(s.name) for s in data.substations if s.kind == "pse"}
+    for s in data.substations:
+        if s.name.startswith("GPZ "):
+            assert find(s.name) in pse, s.name
+    # kabel Salwator–AGH: oba GPZ połączone przez to samo rozgałęzienie
+    nb = lambda n: {x.b if x.a == n else x.a for x in br if n in (x.a, x.b)}
+    assert nb("GPZ Salwator") & nb("GPZ AGH")
 
 
 # ---------------------------------------------------------------- profile tła i źródeł lokalnych

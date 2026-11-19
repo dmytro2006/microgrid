@@ -78,7 +78,7 @@ Dziś każdy węzeł liczony jest osobno, a „GPZ” to jeden umowny punkt na m
 
 - Panel liczy się kilka minut: cel ≤ ok. 2 min przy pierwszym ładowaniu (9 węzłów × 4 strategie × 2 doby).
 - Zepsute dotychczasowe funkcje (awaria, farma, animacje, raport, analizy, CLI).
-- Fałszywa precyzja: założenia (tło, parametry linii, połączenia zastępcze) muszą być nazwane w panelu
+- Fałszywa precyzja: założenia (tło, parametry linii) muszą być nazwane w panelu
   i w dokumentacji.
 
 ## Ograniczenia
@@ -124,7 +124,7 @@ poza zakresem).
 | transformator węzła | Sn = P_max / 0,95, 15/0,4 kV, uk = 6% | moc przyłącza z konfiguracji węzła |
 | granice napięcia | 0,90–1,10 p.u. na nN (norma), ostrzeżenie > 1,05 | EN 50160; 1,10 p.u. = 253 V |
 | GPZ węzła | najbliższa stacja 110/15 kV (z możliwością nadpisania w konfiguracji) | brak danych OSD |
-| stacje bez połączenia w OSM | linia zastępcza do najbliższej połączonej stacji, oznaczona na mapie | luki w danych OSM |
+| stacje bez połączenia w OSM | **zmienione 2026-11-19 na prośbę użytkownika:** brak połączeń zastępczych; rozgałęzienia kabli poza stacjami są węzłami sieci, stacje bez linii w OSM zostają poza siecią | tylko rzeczywiste linie |
 | farma wiatrowa | przyłączona do najbliższego GPZ (Pasternik) na 15 kV | spójnie z wariantem „gpz” |
 | rozpływ w czasie pełnego blackoutu | pomijany (brak źródła), wyspy jak dziś | brak sieci krajowej |
 | farma w rozpływie | w obu wariantach wstrzykuje moc na szynie 15 kV GPZ Pasternik; warianty różnią się jak dziś (rozliczenie, wyspa) | fizycznie farma zawsze gdzieś oddaje moc |

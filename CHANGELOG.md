@@ -7,9 +7,11 @@ Wszystkie zmiany na gałęzi `feature/real-data-animations` względem `master` (
 ### Dodane
 - **Sieć WN z OpenStreetMap** (`grid_osm.py`, cache `data/cache/osm_power_krakow.json` w repo – praca offline):
   stacje 110/220/400 kV i linie/kable WN w prostokącie 49,95–50,17 N, 19,70–20,32 E. Dane © współtwórcy OSM (ODbL).
-- **Topologia** (`grid_topology.py`): odcinki OSM sklejone w linie między stacjami; stacje bez połączenia
-  w danych dostają połączenie zastępcze (odległość × 1,3), oznaczone na mapie. Każdy węzeł ma swój GPZ
-  (najbliższy GPZ dzielnicowy albo `SiteConfig.gpz`).
+- **Topologia** (`grid_topology.py`): odcinki OSM sklejone w gałęzie; miejsca, w których kabel wielotorowy
+  rozgałęzia się poza stacją, są osobnymi węzłami sieci („rozgałęzienie 110 kV nr …”) – 111 gałęzi,
+  41 rozgałęzień. **Tylko rzeczywiste linie, bez połączeń zastępczych**: każdy GPZ dzielnicowy łączy się
+  z PSE liniami z OSM; poza siecią zostaje jedynie podstacja trakcyjna „Kraków Płaszów”. Każdy węzeł ma
+  swój GPZ (najbliższy GPZ dzielnicowy albo `SiteConfig.gpz`).
 - **Model pandapower** (`network.py`): szyny 110 kV, stacje PSE (Skawina, Wanda, Lubocza) jako sieć krajowa,
   GPZ 2 × 25 MVA 110/15 kV, linia kablowa 15 kV do każdego węzła i transformator 15/0,4 kV węzła.
   Źródła na 110 kV: **EC Łęg** (60–380 MW zależnie od średniej temperatury dobowej) i **ZTPO** (7,5 MW).
@@ -49,37 +51,37 @@ Wszystkie zmiany na gałęzi `feature/real-data-animations` względem `master` (
 
 | | lato (od 15.06) | zima (od 12.01) |
 |---|---:|---:|
-| obciążenie linii 110 kV maks. (A / D) | 113,3% / 113,1% | 96,7% / 96,7% |
-| straty w sieci 110/15 kV | 299,6 MWh | 242,8 MWh |
-| pobór z PSE maks. | 675 MW | 486 MW |
+| obciążenie linii 110 kV maks. (A / D) | 46,5% / 46,4% | 34,5% / 34,5% |
+| straty w sieci 110/15 kV | 172,9 MWh | 155,4 MWh |
+| pobór z PSE maks. | 671 MW | 484 MW |
 | produkcja EC Łęg | 3 050 MWh | 12 360 MWh |
-| napięcie nN węzłów | 0,975–1,029 p.u. | 0,976–1,029 p.u. |
-| obciążenie transformatora węzła maks. (D) | 91,8–94,5% | 92,6–95,4% |
+| napięcie nN węzłów | 1,009–1,033 p.u. | 1,007–1,034 p.u. |
+| obciążenie transformatora węzła maks. (D) | 92,2% | 92,4% |
 | obciążenie linii 15 kV węzła maks. | 20–24% | 20–24% |
 | naruszenia sieci przy obecnym PV | 0 | 0 |
 
-- Mikrosieci są niewidoczne na 110 kV (różnice między strategiami < 0,4 p.p. obciążenia, < 0,1 MWh strat).
-  Przeciążenie jednej linii 110 kV latem (ok. 113%) wynika z tła i małej produkcji EC Łęg – zimą EC pokrywa
-  większą część zapotrzebowania i maksimum spada poniżej 100%.
+- Mikrosieci są niewidoczne na 110 kV (różnice między strategiami < 0,2 p.p. obciążenia, < 0,1 MWh strat).
+  Sieć 110 kV ma duży zapas (maks. ok. 47% latem). Wcześniejsza wersja z połączeniami zastępczymi
+  pokazywała przeciążenie jednej linii (ok. 113%) – był to artefakt brakujących torów kablowych.
 - **Zdolność przyłączeniowa PV** (strategia A, dzień startu; we wszystkich węzłach pierwszym ograniczeniem jest
   transformator węzła, nie linia 15 kV ani napięcie):
 
 | węzeł (GPZ) | PV obecnie [kWp] | lato [kWp] | zima [kWp] |
 |---|---:|---:|---:|
-| AGH / Czarna Wieś (GPZ AGH) | 150 | 684 | 1 582 |
-| Nowa Huta – os. Centrum (GPZ Czyżyny) | 80 | 430 | 1 055 |
+| AGH / Czarna Wieś (GPZ AGH) | 150 | 703 | 1 602 |
+| Nowa Huta – os. Centrum (GPZ Czyżyny) | 80 | 430 | 1 074 |
 | Kazimierz (GPZ Dajwór) | 100 | 820 | 1 855 |
-| Bonarka / Podgórze (GPZ Bonarka) | 300 | 1 680 | 3 652 |
+| Bonarka / Podgórze (GPZ Bonarka) | 300 | 1 680 | 3 672 |
 | Ruczaj / Kampus UJ (GPZ Kampus) | 200 | 977 | 2 129 |
 | Dworzec Główny (GPZ Centrum Komunikacyjne) | 60 | 664 | 1 523 |
 | Czyżyny (GPZ Wieczysta) | 60 | 313 | 762 |
-| Bieżanów-Prokocim (GPZ Bieżanów) | 90 | 566 | 1 250 |
-| Prądnik Biały (GPZ Górka) | 50 | 313 | 781 |
+| Bieżanów-Prokocim (GPZ Bieżanów) | 90 | 566 | 1 270 |
+| Prądnik Biały (GPZ Górka) | 50 | 332 | 781 |
 
   Obecne PV to 9–22% zdolności latem; zimą (niskie nasłonecznienie) zmieści się ok. 2,2–2,5× więcej.
-- **PV × 5, lato**: bez koordynatora strategia A narusza ograniczenia w 112 krokach (transformator węzła do 140%
-  w Prądniku Białym, 126% w AGH); koordynator usuwa wszystkie naruszenia, ograniczając PV tylko o 32 kWh
-  (AGH) – resztę przejmuje ładowanie EV. MPC (D) z BESS mieści się w sieci bez korekt (maks. 97,7%).
+- **PV × 5, lato**: bez koordynatora strategia A narusza ograniczenia w 92 krokach (transformator węzła do 137%
+  w Prądniku Białym, 121% w AGH); koordynator usuwa wszystkie naruszenia bez ograniczania PV – nadwyżkę
+  przejmuje ładowanie EV i BESS. MPC (D) z BESS mieści się w sieci bez korekt (maks. 94,5%).
   Wymiana wewnętrzna między węzłami rośnie z ~0 do 1,3 MWh (A) / 2,0 MWh (D).
 - Pierwsze ładowanie panelu z siecią (9 węzłów × 4 strategie × 2 doby, Δt = 5 min, 16 rdzeni): **60 s**
   (bez sieci ok. 10 s); zdolność przyłączeniowa 9 węzłów: ok. 40 s.

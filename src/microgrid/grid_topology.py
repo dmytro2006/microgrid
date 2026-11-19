@@ -1,8 +1,10 @@
-"""Topologia sieci 110 kV: gałęzie stacja–stacja zbudowane z odcinków linii OpenStreetMap.
+"""Topologia sieci 110 kV: gałęzie zbudowane z odcinków linii OpenStreetMap.
 
 Odcinki OSM (``way``) rzadko łączą dwie stacje bezpośrednio – zwykle jedna linia składa się z wielu
-odcinków o wspólnych końcach. Odcinki są więc sklejane w ścieżki stacja → stacja, a luki w danych
-uzupełniane gałęziami zastępczymi (``synthetic=True``).
+odcinków o wspólnych końcach, a kable wielotorowe rozgałęziają się poza stacjami. Punkty, w których
+spotykają się co najmniej trzy odcinki, stają się węzłami sieci („rozgałęzienie 110 kV nr …”), a łańcuchy
+odcinków między stacjami i rozgałęzieniami – gałęziami. Ślepe końce (np. linie wychodzące poza obszar)
+są pomijane. Brak połączeń zastępczych: stacja bez linii w danych OSM zostaje poza siecią.
 """
 
 from __future__ import annotations
@@ -11,21 +13,26 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 
-from .config import ROUTE_FACTOR, SiteConfig
+from .config import SiteConfig
 from .grid_osm import PowerData, Substation
 
 _LAT0 = 50.05  # szerokość odniesienia rzutu równoodległościowego
+JUNCTION_PREFIX = "rozgałęzienie 110 kV nr "
 
 
 @dataclass(frozen=True)
 class Branch:
-    a: str                                # nazwa stacji początkowej
-    b: str                                # nazwa stacji końcowej
+    a: str                                # stacja albo rozgałęzienie początkowe
+    b: str                                # stacja albo rozgałęzienie końcowe
     length_km: float
     cable: bool
     circuits: int
-    coords: tuple[tuple[float, float], ...]  # (lat, lon)
-    synthetic: bool                       # True → połączenie zastępcze (luka w danych OSM)
+    coords: tuple[tuple[float, float], ...]  # (lat, lon), w kierunku a → b
+
+
+def is_junction(name: str) -> bool:
+    """Czy węzeł gałęzi jest rozgałęzieniem linii (a nie stacją)."""
+    return name.startswith(JUNCTION_PREFIX)
 
 
 def km(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -44,7 +51,12 @@ def _key(p: tuple[float, float]) -> tuple[float, float]:
 
 
 def hv_branches(data: PowerData, snap_km: float = 0.4) -> list[Branch]:
-    """Gałęzie 110 kV między stacjami (linie 220/400 kV pomijane), z łącznością do stacji ``pse``."""
+    """Gałęzie 110 kV między stacjami i rozgałęzieniami (linie 220/400 kV pomijane).
+
+    Końce odcinków w promieniu ``snap_km`` od stacji należą do stacji. Punkt niebędący stacją, w którym
+    spotykają się ≥ 3 odcinki, jest rozgałęzieniem; łańcuchy przez punkty o stopniu 2 są sklejane w jedną
+    gałąź. Rozgałęzienia prowadzące tylko do ślepych końców są usuwane (iteracyjnie).
+    """
     subs = list(data.substations)
 
     def station_at(p) -> str | None:
@@ -56,7 +68,7 @@ def hv_branches(data: PowerData, snap_km: float = 0.4) -> list[Branch]:
         return best
 
     # graf: wierzchołek = nazwa stacji (str) lub punkt (tuple); krawędź = odcinek linii
-    edges = []  # (u, v, line, coords w kierunku u→v)
+    edges = []  # (u, v, line)
     adj: dict = defaultdict(list)
     cache: dict = {}
     for ln in data.lines:
@@ -72,84 +84,56 @@ def hv_branches(data: PowerData, snap_km: float = 0.4) -> list[Branch]:
         if u == v:
             continue
         i = len(edges)
-        edges.append((u, v, ln, ln.coords))
-        adj[u].append((i, v, False))
-        adj[v].append((i, u, True))
-    for lst in adj.values():
-        lst.sort(key=lambda t: _path_km(edges[t[0]][3]))
+        edges.append((u, v, ln))
+        adj[u].append((i, v))
+        adj[v].append((i, u))
+
+    def anchor(n) -> bool:
+        return isinstance(n, str) or len(adj[n]) >= 3
+
+    def oriented(i: int, frm) -> list:
+        u, _, ln = edges[i]
+        return list(ln.coords) if u == frm else list(reversed(ln.coords))
 
     used: set[int] = set()
-    branches: list[Branch] = []
-
-    def walk(start: str, first):
-        """Szuka (DFS) ścieżki ze stacji ``start`` przez punkty niebędące stacjami do innej stacji."""
-        stack = [(start, [first], {start})]
-        while stack:
-            node, path, seen = stack.pop()
-            i, nxt, _ = path[-1]
-            if isinstance(nxt, str):
-                if nxt != start:
-                    return path
+    raw = []  # (a, b, [indeksy odcinków], współrzędne a → b)
+    for n in sorted(adj, key=lambda x: (not isinstance(x, str), str(x))):
+        if not anchor(n):
+            continue
+        for i, nxt in adj[n]:
+            if i in used:
                 continue
-            if nxt in seen:
-                continue
-            for t in reversed(adj[nxt]):
-                if t[0] not in used and t[0] not in {p[0] for p in path}:
-                    stack.append((nxt, path + [t], seen | {nxt}))
-        return None
+            chain, coords, cur, prev = [i], oriented(i, n), nxt, i
+            while not anchor(cur) and len(adj[cur]) == 2:
+                j, nn = next(t for t in adj[cur] if t[0] != prev)
+                chain.append(j)
+                coords.extend(oriented(j, cur)[1:])
+                prev, cur = j, nn
+            used.update(chain)
+            if anchor(cur) and cur != n:
+                raw.append((n, cur, chain, coords))
 
-    for s in subs:
-        for first in list(adj.get(s.name, [])):
-            if first[0] in used:
-                continue
-            path = walk(s.name, first)
-            if path is None:
-                continue
-            coords: list = []
-            lines = []
-            for i, _, rev in path:
-                c = list(reversed(edges[i][3])) if rev else list(edges[i][3])
-                coords.extend(c if not coords else c[1:])
-                lines.append(edges[i][2])
-                used.add(i)
-            branches.append(Branch(
-                a=s.name, b=path[-1][1], length_km=_path_km(coords),
-                cable=all(l.cable for l in lines), circuits=max(1, min(l.circuits for l in lines)),
-                coords=tuple(coords), synthetic=False))
-
-    return branches + _synthetic(subs, branches)
-
-
-def _synthetic(subs: list[Substation], branches: list[Branch]) -> list[Branch]:
-    """Łączy składowe bez stacji ``pse`` z najbliższą stacją ze składowej z ``pse`` (połączenia zastępcze)."""
-    parent = {s.name: s.name for s in subs}
-
-    def find(x):
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
-    for b in branches:
-        parent[find(b.a)] = find(b.b)
-    by_name = {s.name: s for s in subs}
-    out: list[Branch] = []
+    # usuwanie ślepych rozgałęzień (rozgałęzienie z jedną gałęzią nie prowadzi do żadnej stacji)
     while True:
-        roots = {find(s.name) for s in subs}
-        pse_roots = {find(s.name) for s in subs if s.kind == "pse"}
-        if not pse_roots:
-            return out
-        orphans = sorted(roots - pse_roots)
-        if not orphans:
-            return out
-        root = orphans[0]
-        mine = [s for s in subs if find(s.name) == root]
-        target = [s for s in subs if find(s.name) in pse_roots]
-        d, s1, s2 = min(((km((x.lat, x.lon), (y.lat, y.lon)), x, y) for x in mine for y in target),
-                        key=lambda t: t[0])
-        out.append(Branch(a=s1.name, b=s2.name, length_km=d * ROUTE_FACTOR, cable=False, circuits=1,
-                          coords=((s1.lat, s1.lon), (s2.lat, s2.lon)), synthetic=True))
-        parent[find(s1.name)] = find(s2.name)
+        deg: dict = defaultdict(int)
+        for a, b, *_ in raw:
+            deg[a] += 1
+            deg[b] += 1
+        dead = {x for x, d in deg.items() if not isinstance(x, str) and d <= 1}
+        if not dead:
+            break
+        raw = [t for t in raw if t[0] not in dead and t[1] not in dead]
+
+    points = sorted({x for a, b, *_ in raw for x in (a, b) if not isinstance(x, str)})
+    name = {p: f"{JUNCTION_PREFIX}{i + 1}" for i, p in enumerate(points)}
+    branches = []
+    for a, b, chain, coords in raw:
+        lines = [edges[j][2] for j in chain]
+        branches.append(Branch(
+            a=name.get(a, a), b=name.get(b, b), length_km=_path_km(coords),
+            cable=all(ln.cable for ln in lines), circuits=max(1, min(ln.circuits for ln in lines)),
+            coords=tuple(coords)))
+    return branches
 
 
 def site_gpz(site: SiteConfig, data: PowerData) -> Substation:

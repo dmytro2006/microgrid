@@ -84,6 +84,10 @@ class GridModel:
 
         net = pp.create_empty_network(sn_mva=1.0)
         self._bus110 = {s.name: pp.create_bus(net, vn_kv=110.0, name=s.name) for s in subs}
+        for b in self.branches:  # rozgałęzienia linii poza stacjami – osobne szyny 110 kV
+            for n in (b.a, b.b):
+                if n not in self._bus110:
+                    self._bus110[n] = pp.create_bus(net, vn_kv=110.0, name=n)
         for s in subs:
             if s.kind == "pse":
                 pp.create_ext_grid(net, self._bus110[s.name], vm_pu=EXT_GRID_VM_PU, name=s.name)

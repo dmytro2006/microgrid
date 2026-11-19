@@ -71,7 +71,7 @@ przyłączeniowa PV” – maks. moc PV każdego węzła bez naruszeń sieci.
 | `controller.py` | strategie EMS A/B/C |
 | `mpc.py` | strategia D – MPC / programowanie liniowe |
 | `simulation.py` | pętla symulacji, `run()` / `run_all()` (równolegle, wspólne liczby losowe) |
-| `grid_osm.py`, `grid_topology.py` | sieć WN z OSM (cache), linie między stacjami, GPZ węzłów, połączenia zastępcze |
+| `grid_osm.py`, `grid_topology.py` | sieć WN z OSM (cache), linie między stacjami i rozgałęzieniami kabli (tylko rzeczywiste), GPZ węzłów |
 | `grid_profiles.py`, `network.py` | tło GPZ, EC Łęg, ZTPO; model pandapower 110/15/0,4 kV i rozpływ w kroku |
 | `cosim.py` | wspólna symulacja węzłów w sieci (`run_all_network`), koordynator sieciowy, `NetworkResults` |
 | `metrics_evaluator.py` | KPI, struktura kosztu, rezydua bilansu energii |

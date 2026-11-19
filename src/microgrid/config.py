@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 RHO_AIR = 1.225  # gęstość powietrza [kg/m^3]
-ROUTE_FACTOR = 1.3  # współczynnik wydłużenia trasy względem linii prostej (połączenia zastępcze)
+ROUTE_FACTOR = 1.3  # współczynnik wydłużenia trasy linii 15 kV węzeł → GPZ względem linii prostej
 
 # tło sieci i źródła lokalne (założenia modelu sieci 110/15 kV)
 GPZ_BG_PEAK_KW = 20_000     # szczyt obciążenia tła jednego GPZ dzielnicowego [kW]

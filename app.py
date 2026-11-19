@@ -60,7 +60,8 @@ def gpz_of_sites() -> dict[str, str]:
 
 NET_ASSUMPTIONS = (
     f"Sieć 110/15 kV (pandapower): topologia stacji i linii WN z OpenStreetMap (dane © współtwórcy OSM, ODbL), "
-    f"brakujące połączenia zastępcze ×{C.ROUTE_FACTOR:g} długości w linii prostej. Tło: "
+    f"tylko rzeczywiste linie (rozgałęzienia kabli jako węzły sieci, bez połączeń zastępczych); linia 15 kV "
+    f"węzeł → GPZ ×{C.ROUTE_FACTOR:g} odległości w linii prostej. Tło: "
     f"{C.GPZ_BG_PEAK_KW / 1000:g} MW szczytu na GPZ, {C.FEEDER_BG_PEAK_KW / 1000:g} MW na linię 15 kV węzła, "
     f"cos φ = {C.BG_COS_PHI:g}. Linie 110 kV: napowietrzne 243-AL1/39-ST1A, kable N2XS(FL)2Y 1×240; "
     f"linie 15 kV: NA2XS2Y 1×240. GPZ 2 × 25 MVA 110/15 kV (vk 11%), transformator węzła 15/0,4 kV "

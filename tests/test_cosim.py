@@ -157,7 +157,7 @@ def test_static_map_shows_real_network(all_c):
 
     deck = json.dumps(json.loads(build_deck(rs, 50, nr=nr).to_json()), ensure_ascii=False)
     assert "SE Skawina" in deck and "GPZ AGH" in deck
-    assert "połączenie zastępcze (luka w OSM)" in deck
+    assert "połączenie zastępcze" not in deck and "rozgałęzienie 110 kV" in deck
     assert " MW" in deck and "→" in deck  # moc i kierunek przepływu w tooltipie gałęzi 110 kV
     assert nr.hv_p_mw.shape == nr.hv_loading.shape
     assert "GPZ – sieć nadrzędna" not in deck

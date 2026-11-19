@@ -26,7 +26,6 @@ NODE_COLORS = {
 }
 VOLTAGE_COLORS = {110: [124, 58, 237], 220: [240, 140, 0], 400: [201, 42, 42]}  # linie WN wg napięcia
 GREY = [134, 142, 150]
-SYNTHETIC_NOTE = "połączenie zastępcze (luka w OSM)"
 FLOW_COLORS = {  # (kolor źródła, kolor celu) – gradient pokazuje kierunek
     "gen": ([255, 220, 80], [47, 158, 68]),
     "load": ([255, 170, 90], [201, 42, 42]),
@@ -277,7 +276,7 @@ def _arrow(path: list[list[float]], forward: bool) -> tuple[list[float], float]:
 
 def grid_layers(data: PowerData, nr=None, k: int = 0, results: list[Results] | None = None) -> list[pdk.Layer]:
     """Warstwy prawdziwej sieci WN Krakowa: linie OSM (wg napięcia), gałęzie modelu 110 kV (wg obciążenia
-    w kroku k, zastępcze półprzezroczyste), stacje, linie 15 kV węzeł → GPZ (wg obciążenia w kroku k)."""
+    w kroku k, ze strzałką kierunku przepływu), stacje, linie 15 kV węzeł → GPZ (wg obciążenia w kroku k)."""
     layers = [pdk.Layer("PathLayer", grid_lines_data(data), get_path="path", get_color="color",
                         get_width=2, width_units="pixels", pickable=True)]
     if nr is not None:
@@ -287,14 +286,10 @@ def grid_layers(data: PowerData, nr=None, k: int = 0, results: list[Results] | N
             load = float(nr.hv_loading[k, i])
             p_mw = float(hv_p[k, i]) if hv_p is not None else float("nan")
             color = _load_color(load / 100.0) if load == load else GREY + [200]
-            if b.synthetic:
-                color = color[:3] + [110]
             info = f"{b.length_km:.1f} km · " + (f"obciążenie {load:.0f}%" if load == load else "brak rozpływu")
             if p_mw == p_mw:  # kierunek przepływu: > 0 = od a do b
                 src, dst = (b.a, b.b) if p_mw >= 0 else (b.b, b.a)
                 info += f"<br/>{src} → {dst}: {abs(p_mw):.1f} MW"
-            if b.synthetic:
-                info += f" · {SYNTHETIC_NOTE}"
             path = _path(b.coords)
             branches.append({"path": path, "color": color, "name": f"{b.a} – {b.b}", "info": info})
             if p_mw == p_mw and abs(p_mw) >= 0.5:

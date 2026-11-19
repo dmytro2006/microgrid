@@ -23,7 +23,6 @@ from .map_view import (
     GREY,
     NODE_COLORS,
     OFFSETS,
-    SYNTHETIC_NOTE,
     VOLTAGE_COLORS,
     chargers_data,
     farm_gpz,
@@ -64,9 +63,8 @@ def _grid_payload(results: list[Results], step: int, data: PowerData, nr) -> dic
     grid: dict = {"lines": lines, "stations": stations, "volt": {str(v): c for v, c in VOLTAGE_COLORS.items()},
                   "branches": [], "load": None, "out_gpz": [], "out_mask": []}
     if nr is not None:
-        grid["branches"] = [{"path": [[round(lon, 5), round(lat, 5)] for lat, lon in b.coords], "syn": b.synthetic,
-                             "name": f"{b.a} – {b.b} ({b.length_km:.1f} km)"
-                                     + (" – " + SYNTHETIC_NOTE if b.synthetic else "")}
+        grid["branches"] = [{"path": [[round(lon, 5), round(lat, 5)] for lat, lon in b.coords],
+                             "name": f"{b.a} – {b.b} ({b.length_km:.1f} km)"}
                             for b in nr.branches]
         hv = np.nan_to_num(nr.hv_loading[::step], nan=-1.0)
         grid["load"] = np.rint(hv).astype(int).tolist()
@@ -367,7 +365,7 @@ function gridLayers(k, out, dt) {{
     }};
     L.push(new deck.PathLayer({{id: 'hv-model', data: G.branches.map((b, i) => ({{...b, l: ld[i], name: hvName(b, i)}})),
       getPath: d => d.path, getWidth: 4, widthUnits: 'pixels', pickable: true,
-      getColor: d => {{ const c = d.l < 0 ? [134, 142, 150, 200] : loadColor(d.l / 100); return d.syn ? c.slice(0, 3).concat(110) : c; }},
+      getColor: d => d.l < 0 ? [134, 142, 150, 200] : loadColor(d.l / 100),
       updateTriggers: {{getColor: k}}}}));
     L.push(new deck.ScatterplotLayer({{id: 'hv-dots', data: hvDots(k, dt), getPosition: d => d.pos,
       getRadius: d => d.r, radiusUnits: 'meters', radiusMinPixels: 1.5, getFillColor: [124, 58, 237, 220]}}));
