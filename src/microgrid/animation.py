@@ -18,7 +18,7 @@ import numpy as np
 
 from .config import WIND_FARM_SITE
 from .grid_osm import PowerData, load_power_data
-from .grid_topology import deenergized_stations, site_gpz
+from .grid_topology import deenergized_stations, island_stations, site_gpz
 from .map_view import (
     GREY,
     NODE_COLORS,
@@ -76,6 +76,15 @@ def _grid_payload(results: list[Results], step: int, data: PowerData, nr) -> dic
     if cfg.outage_gpz:
         grid["out_gpz"] = sorted(deenergized_stations(data, frozenset(cfg.outage_gpz)))
         grid["out_mask"] = (~cfg.grid_available()[::step]).astype(int).tolist()
+        off = getattr(nr, "gpz_off", None) if nr is not None else None
+        if off is not None and getattr(nr, "island", None) is not None and nr.island.any():
+            # wyspa miasta: GPZ bez napięcia zmieniają się w czasie (SCO) – lista na klatkę
+            from .network import CHP_STATION
+            isl = island_stations(data, frozenset(cfg.outage_gpz), CHP_STATION)
+            other = [n for n in grid["out_gpz"] if n not in isl]
+            grid["out_frames"] = [other + [g for g in off.columns if row[g]] if m else []
+                                  for m, (_, row) in zip(grid["out_mask"], off.iloc[::step].iterrows())]
+            grid["island"] = nr.island.iloc[::step].astype(int).tolist()
     return grid
 
 
@@ -207,7 +216,8 @@ if (G) G.stations.forEach(s => gpzPos[s.id] = s.pos);
 function outGpz(k) {{   // GPZ objęte awarią w klatce k: GPZ węzłów bez zasilania + GPZ z cfg.outage_gpz
   const out = new Set();
   D.sites.forEach(s => {{ if (!s.series.grid_ok[k] && s.gpz_name) out.add(s.gpz_name); }});
-  if (G && G.out_mask.length && G.out_mask[k]) G.out_gpz.forEach(n => out.add(n));
+  if (G && G.out_frames) G.out_frames[k].forEach(n => out.add(n));
+  else if (G && G.out_mask.length && G.out_mask[k]) G.out_gpz.forEach(n => out.add(n));
   return out;
 }}
 function vColor(v) {{
@@ -399,9 +409,12 @@ function render(k, dt) {{
   ]}});
   if (k !== lastK) {{
     lastK = k; clock.textContent = D.times[k];
-    const out = [...F.out];
-    hud.innerHTML = (out.length === 0 ? '' : '<div style="background:#c92a2a;color:#fff;font-weight:700;padding:3px 6px;' +
-      'border-radius:4px;margin-bottom:4px">⚠ AWARIA: ' + out.join(', ') + ' – praca wyspowa</div>') +
+    const out = [...F.out], isl = G && G.island && G.island[k];
+    const list = out.length > 6 ? out.length + ' stacji bez napięcia' : out.join(', ');
+    hud.innerHTML = (isl ? '<div style="background:#e67700;color:#fff;font-weight:700;padding:3px 6px;' +
+      'border-radius:4px;margin-bottom:4px">⚡ Utrata sieci krajowej – wyspa zasilana z EC Łęg; SCO: ' + list + '</div>'
+      : out.length === 0 ? '' : '<div style="background:#c92a2a;color:#fff;font-weight:700;padding:3px 6px;' +
+      'border-radius:4px;margin-bottom:4px">⚠ AWARIA: ' + list + ' – praca wyspowa</div>') +
       '<b>' + D.times[k] + '</b><table><tr class="muted"><td></td><td>P_grid</td><td>EV</td><td>PV</td><td>SoC</td></tr>' +
       D.sites.map(s => {{ const S = s.series; return `<tr><td>${{s.name.split(' ')[0]}}</td><td>${{S.p_grid[k].toFixed(0)}}</td>` +
         `<td>${{S.p_ev[k].toFixed(0)}}</td><td>${{S.pv[k].toFixed(0)}}</td><td>${{(100*S.soc_bess[k]).toFixed(0)}}%</td></tr>`; }}).join('') +

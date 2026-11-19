@@ -168,6 +168,29 @@ def _deenergized(data: PowerData, out: frozenset[str]) -> frozenset[str]:
     return frozenset(s.name for s in data.substations if s.name not in live)
 
 
+def island_stations(data: PowerData, out: frozenset[str], root: str) -> frozenset[str]:
+    """Stacje wyspy zasilanej ze źródła w stacji ``root`` (np. EC Łęg), gdy po awarii stacji ``out`` część sieci
+    110 kV ze źródłem nie ma połączenia z żadną działającą stacją PSE. Pusty zbiór, gdy wyspa nie powstaje
+    (źródło w awarii albo nadal połączone z siecią krajową)."""
+    out = frozenset(out)
+    if root in out or root not in _deenergized(data, out):
+        return frozenset()
+    adj: dict = defaultdict(set)
+    for b in hv_branches(data):
+        if b.a in out or b.b in out:
+            continue
+        adj[b.a].add(b.b)
+        adj[b.b].add(b.a)
+    seen, stack = {root}, [root]
+    while stack:
+        for n in adj[stack.pop()]:
+            if n not in seen:
+                seen.add(n)
+                stack.append(n)
+    names = {s.name for s in data.substations}
+    return frozenset(seen & names)
+
+
 def site_gpz(site: SiteConfig, data: PowerData) -> Substation:
     """GPZ węzła: ``site.gpz`` po nazwie, inaczej najbliższa stacja ``kind == "gpz"`` o nazwie „GPZ …”
     (stacje trakcyjne, np. Płaszów, Podłęże, nie są GPZ dzielnicowymi)."""

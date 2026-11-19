@@ -25,7 +25,18 @@ Wszystkie zmiany na gałęzi `feature/real-data-animations` względem `master` (
   od wszystkich działających stacji PSE też tracą zasilanie (`grid_topology.deenergized_stations`), a węzły pod
   nimi pracują wyspowo. Np. awaria SE Wanda odcina GPZ HS-3, HS-5, HS-6 i ZTPO (rejon huty), awaria SE Skawina –
   Borek Szlachecki i Skawina Huta; reszta miasta zasilana z pozostałych SE. Opcja „Utrata sieci krajowej
-  (wszystkie SE)” – całe miasto bez napięcia (wyspy miasta wokół EC Łęg i SCO – kolejny etap).
+  (wszystkie SE)”.
+- **Wyspa miasta wokół EC Łęg i SCO** (`cosim.py`, `grid_topology.island_stations`). Gdy po awarii stacji GPZ Łęg
+  zostaje w części sieci 110 kV bez działającej SE (np. utrata sieci krajowej), ta część pracuje wyspowo:
+  EC Łęg jest źródłem napięcia (generator bilansujący w pandapower), linie 110 kV dalej przenoszą energię
+  między GPZ. **SCO** wyłącza transformatory GPZ (od najdalszych od Łęgu, bez przywracania do końca awarii),
+  aż zapotrzebowanie wyspy (tło, linie 15 kV, węzły, zapas 5%) zmieści się w bieżącej mocy EC + ZTPO
+  (+ farma w wyspie). Węzły pod odłączonymi GPZ pracują wyspowo, pod zasilonymi – normalnie.
+  KPI sieci: `Wyspa EC Łęg [h]`, `Odłączone odbiory miasta maks. [MW]`, `Energia niedostarczona miastu [MWh]`;
+  na mapach GPZ zasilone z wyspy bez „AWARIA”, baner „wyspa zasilana z EC Łęg”.
+  Utrata KSE 17:00–21:00 (dane rzeczywiste, strategia C): **latem** EC ok. 67 MW → zasilone 3 z 36 GPZ,
+  odłączone ok. 634 MW, z naszych węzłów zasilona tylko Nowa Huta; **zimą** EC ok. 262 MW → zasilone
+  12 z 36 GPZ, odłączone ok. 467 MW, zasilonych 6 z 9 węzłów.
 - **Mnożnik PV** (`SimConfig.pv_multiplier`) i **awaria wybranych GPZ** (`SimConfig.outage_gpz`): węzły pod
   wyłączonym GPZ pracują wyspowo, pozostałe normalnie, rozpływ bez wyłączonej stacji.
 - KPI węzła: `U min/max [p.u.]`, `Obc. linii SN max [%]`, `Obc. transf. max [%]`,

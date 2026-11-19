@@ -8,7 +8,7 @@ import pydeck as pdk
 
 from .config import WIND_FARM_SITE
 from .grid_osm import PowerData, load_power_data
-from .grid_topology import deenergized_stations, nearest_district_gpz, site_gpz
+from .grid_topology import deenergized_stations, island_stations, nearest_district_gpz, site_gpz
 from .simulation import Results
 
 MAP_STYLE = "https://tiles.openfreemap.org/styles/positron"  # OpenFreeMap: OSM, bez klucza
@@ -75,9 +75,10 @@ def _gpz_xy(data: PowerData | None, name: str) -> tuple[float, float] | None:
     return None
 
 
-def outage_gpzs(results: list[Results], k: int, data: PowerData | None) -> set[str]:
+def outage_gpzs(results: list[Results], k: int, data: PowerData | None, nr=None) -> set[str]:
     """Stacje bez napięcia w kroku k: GPZ węzłów bez zasilania + w oknie awarii stacje z ``cfg.outage_gpz``
-    i stacje przez nie odcięte od sieci krajowej."""
+    i stacje przez nie odcięte od sieci krajowej; przy wyspie miasta (``nr.gpz_off``) GPZ zasilone z EC Łęg
+    nie są oznaczane, a odłączone przez SCO – tak."""
     out: set[str] = set()
     if data is None:
         return out
@@ -86,15 +87,21 @@ def outage_gpzs(results: list[Results], k: int, data: PowerData | None) -> set[s
             out.add(site_gpz(r.site, data).name)
     cfg = results[0].cfg
     if cfg.outage_gpz and not bool(cfg.grid_available()[k]):
-        out |= set(deenergized_stations(data, frozenset(cfg.outage_gpz)))
+        dead = set(deenergized_stations(data, frozenset(cfg.outage_gpz)))
+        off = getattr(nr, "gpz_off", None) if nr is not None else None
+        if off is not None and getattr(nr, "island", None) is not None and bool(nr.island.iloc[k]):
+            from .network import CHP_STATION
+            isl = island_stations(data, frozenset(cfg.outage_gpz), CHP_STATION)
+            dead = (dead - isl) | {g for g in off.columns if bool(off.iloc[k][g])}
+        out |= dead
     return out
 
 
-def map_layers_data(results: list[Results], k: int, data: PowerData | None = None,
+def map_layers_data(results: list[Results], k: int, data: PowerData | None = None, nr=None,
                     ) -> tuple[list[dict], list[dict], list[dict]]:
     """Zwraca (węzły, przepływy, etykiety) dla kroku czasowego k; przepływ PCC ↔ GPZ węzła do jego własnego GPZ."""
     data = data if data is not None else load_power_data()
-    out_gpz = outage_gpzs(results, k, data)
+    out_gpz = outage_gpzs(results, k, data, nr)
     nodes: list[dict] = []
     flows: list[dict] = []
     labels: list[dict] = []
@@ -303,7 +310,7 @@ def grid_layers(data: PowerData, nr=None, k: int = 0, results: list[Results] | N
             layers.append(pdk.Layer("TextLayer", arrows, get_position="position", get_text="text",
                                     get_angle="angle", get_color="color", get_size=18, pickable=True,
                                     character_set="auto", outline_width=2, outline_color=[255, 255, 255]))
-    out_gpz = outage_gpzs(results, k, data) if results else set()
+    out_gpz = outage_gpzs(results, k, data, nr) if results else set()
     if results:
         feeders = []
         for r in results:
@@ -325,7 +332,7 @@ def grid_layers(data: PowerData, nr=None, k: int = 0, results: list[Results] | N
 
 def build_deck(results: list[Results], k: int, show_chargers: bool = True, nr=None) -> pdk.Deck:
     data = load_power_data()
-    nodes, flows, labels = map_layers_data(results, k, data)
+    nodes, flows, labels = map_layers_data(results, k, data, nr)
     for n in nodes:
         n.setdefault("line", [255, 255, 255])
     lats = [r.site.lat for r in results]

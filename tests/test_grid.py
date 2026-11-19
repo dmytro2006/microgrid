@@ -193,3 +193,13 @@ def test_deenergized_stations():
     assert {"SE Wanda", "GPZ HS-5", "GPZ ZTPO"} <= wanda                # GPZ zasilane promieniowo z Wandy
     assert "GPZ AGH" not in wanda and "SE Skawina" not in wanda
     assert "GPZ AGH" in deenergized_stations(data, frozenset({"GPZ AGH"}))
+
+
+def test_island_around_chp():
+    from microgrid.grid_topology import island_stations
+    data = load_power_data()
+    se = frozenset({"SE Skawina", "SE Wanda", "SE Lubocza"})
+    isl = island_stations(data, se, "GPZ Łęg")
+    assert "GPZ Łęg" in isl and "GPZ AGH" in isl and not (isl & se)
+    assert island_stations(data, frozenset({"SE Wanda"}), "GPZ Łęg") == frozenset()   # Łęg nadal z KSE
+    assert island_stations(data, se | {"GPZ Łęg"}, "GPZ Łęg") == frozenset()          # źródło w awarii

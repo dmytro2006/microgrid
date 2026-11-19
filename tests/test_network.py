@@ -100,3 +100,18 @@ def test_se_outage_reroutes_supply(model):
     r_all = _step(model, gpz_out=frozenset({"SE Skawina", "SE Wanda", "SE Lubocza"}))
     assert not r_all.pf_ok
     assert _step(model).pf_ok  # po przywróceniu sieć liczy się znowu
+
+
+def test_city_island_fed_by_chp(model):
+    """Utrata wszystkich SE: wyspa zasilana z EC Łęg (rozpływ zbieżny, brak poboru z PSE); SCO zmniejsza obciążenie."""
+    se = frozenset({"SE Skawina", "SE Wanda", "SE Lubocza"})
+    gpz_all = frozenset(model.gpz_names)
+    keep = {"GPZ Łęg", "GPZ Wieczysta", "GPZ AGH"}
+    shed = gpz_all - keep
+    loads = {s.name: 0.0 for s in ALL_SITES}
+    model.set_step(loads, bg=0.8, chp_kw=150_000, ztpo_kw=ZTPO_KW, farm_kw=0.0, gpz_out=se, gpz_shed=shed, island=True)
+    r = model.solve()
+    assert r.pf_ok and abs(r.pse_import_kw) < 1e-6
+    assert 20_000 < r.island_gen_kw < 150_000                    # ok. 2 GPZ × 16 MW + straty
+    assert not math.isnan(r.v_node["AGH / Czarna Wieś"])
+    assert _step(model).pf_ok and _step(model).island_gen_kw == 0.0   # powrót do pracy z KSE

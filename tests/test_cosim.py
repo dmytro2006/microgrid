@@ -129,7 +129,9 @@ def test_network_kpis_present_and_nan_without_network(all_c):
     assert 0.9 < k["U min [p.u.]"] <= k["U max [p.u.]"] < 1.1
     s = network_summary(net, CFG.dt_h)
     assert set(s) == {"Obc. linii 110 kV max [%]", "Straty sieci [MWh]", "Wymiana wewnętrzna [kWh]",
-                      "Pobór z PSE max [MW]", "Produkcja EC Łęg [MWh]"}
+                      "Pobór z PSE max [MW]", "Produkcja EC Łęg [MWh]", "Wyspa EC Łęg [h]",
+                      "Odłączone odbiory miasta maks. [MW]", "Energia niedostarczona miastu [MWh]"}
+    assert s["Wyspa EC Łęg [h]"] == 0 and s["Energia niedostarczona miastu [MWh]"] == 0
     assert all(np.isfinite(v) for v in s.values())
     assert s["Straty sieci [MWh]"] > 0
     k0 = kpis(run(AGH, "C", dataclasses.replace(CFG, network=False)))
@@ -207,16 +209,28 @@ def test_coordinate_nan_feeder_nie_maskuje_przeciazenia_transformatora():
     assert out.get("x", 0.0) != 0.0
 
 
-def test_outage_of_all_se_islands_every_node():
-    """Utrata sieci krajowej (wszystkie SE): każdy węzeł pracuje wyspowo, rozpływ pominięty, bez wyjątków."""
+def test_loss_of_kse_city_island_with_sco():
+    """Utrata sieci krajowej (wszystkie SE): wyspa zasilana z EC Łęg, SCO odłącza GPZ (od najdalszych od Łęgu)
+    aż bilans się zamknie; węzły pod odłączonymi GPZ pracują wyspowo, pod zasilonymi – normalnie."""
     cfg = dataclasses.replace(CFG, outage_start_h=10.0, outage_dur_h=3.0,
                               outage_gpz=("SE Skawina", "SE Wanda", "SE Lubocza"))
-    res, net = run_network(list(ALL_SITES[:3]), "C", cfg)
+    res, net = run_network(list(ALL_SITES), "C", cfg)
     out = ~cfg.grid_available()
-    for r in res.values():
-        assert not r.ts["grid_ok"][out].any() and r.ts["grid_ok"][~out].all()
-        assert (r.ts["p_grid"][out].abs() < 1e-6).all()
-    assert not net.pf_ok[out].any() and net.pf_ok[~out].all()
+    assert net.island[out].all() and not net.island[~out].any()
+    assert net.pf_ok.all()                                         # rozpływ także w wyspie
+    assert (net.pse_import_kw[out].abs() < 1e-3).all()             # brak zasilania z KSE
+    assert (net.island_gen_kw[out] > 0).all()
+    off = net.gpz_off[out]
+    assert off.any(axis=1).all() and not off.all(axis=1).any()     # część GPZ odłączona, część zasilona
+    assert "GPZ Łęg" not in off.columns[off.any()]                 # GPZ przy źródle zasilony do końca
+    assert (net.city_unserved_kw[out] > 0).all() and (net.city_unserved_kw[~out] == 0).all()
+    assert (off.sum(axis=1).diff().fillna(0) >= 0).all()           # SCO nie przywraca GPZ w trakcie awarii
+    for name, r in res.items():                                    # wyspa węzła ⇔ jego GPZ bez napięcia
+        g = net.site_gpz[name]
+        assert (r.ts["grid_ok"][out].to_numpy() == ~off[g].to_numpy()).all(), name
+        assert r.ts["grid_ok"][~out].all()
+    # bilans wyspy: SCO zostawia tylko tyle odbiorów, ile pokryje EC (z zapasem) – źródło nie jest przeciążone
+    assert (net.island_gen_kw[out] <= net.chp_kw[out] * 1.02).all()
 
 
 def test_outage_of_one_se_keeps_city_nodes_supplied():
@@ -226,3 +240,24 @@ def test_outage_of_one_se_keeps_city_nodes_supplied():
     for r in res.values():
         assert r.ts["grid_ok"].all()
     assert net.pf_ok.all()
+
+
+def test_maps_show_city_island():
+    """Mapy przy utracie KSE: GPZ zasilone z wyspy bez „AWARIA”, odłączone przez SCO – z „AWARIA”."""
+    import json
+    import re
+
+    from microgrid.animation import animated_map_html
+    from microgrid.map_view import outage_gpzs
+    from microgrid.grid_osm import load_power_data
+
+    cfg = dataclasses.replace(CFG, outage_start_h=10.0, outage_dur_h=3.0,
+                              outage_gpz=("SE Skawina", "SE Wanda", "SE Lubocza"))
+    res, net = run_network(list(ALL_SITES[:3]), "C", cfg)
+    rs = list(res.values())
+    k = int(np.flatnonzero(~cfg.grid_available())[0])
+    marked = outage_gpzs(rs, k, load_power_data(), net)
+    assert "GPZ Łęg" not in marked and "SE Wanda" in marked
+    assert {g for g in net.gpz_off.columns if net.gpz_off.loc[k, g]} <= marked
+    d = json.loads(re.search(r"const D = (.*?);\n", animated_map_html(rs, nr=net)).group(1))
+    assert d["grid"]["island"][k] == 1 and "GPZ Łęg" not in d["grid"]["out_frames"][k]

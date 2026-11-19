@@ -69,6 +69,7 @@ class StepResult:
     losses_kw: float                   # straty w liniach i transformatorach [kW]
     pse_import_kw: float               # pobór z sieci krajowej (stacje PSE) [kW]
     hv_p_mw: np.ndarray = None         # moc czynna linii 110 kV [MW]; > 0 = przepływ od stacji ``a`` do ``b``
+    island_gen_kw: float = 0.0         # moc EC Łęg jako źródła wyspy (praca wyspowa miasta) [kW]
 
 
 class GridModel:
@@ -138,6 +139,9 @@ class GridModel:
 
         # źródła: elektrociepłownia, ZTPO (110 kV), farma wiatrowa (15 kV najbliższego GPZ)
         self._chp = pp.create_sgen(net, self._bus110[CHP_STATION], p_mw=0.0, name="Elektrociepłownia Łęg")
+        # EC Łęg jako źródło napięcia wyspy (bilansuje wyspę), włączana tylko w pracy wyspowej miasta
+        self._chp_slack = pp.create_gen(net, self._bus110[CHP_STATION], p_mw=0.0, vm_pu=EXT_GRID_VM_PU,
+                                        slack=True, in_service=False, name="EC Łęg – źródło wyspy")
         self._ztpo = pp.create_sgen(net, self._bus110[ZTPO_STATION], p_mw=0.0, name="ZTPO")
         farm_xy = (WIND_FARM_SITE["lat"], WIND_FARM_SITE["lon"])
         self.farm_gpz: str = nearest_district_gpz(*farm_xy, data).name
@@ -157,10 +161,13 @@ class GridModel:
         self._init = "auto"  # pierwszy krok / po braku zbieżności
 
     def set_step(self, p_node_kw: dict[str, float], bg: float, chp_kw: float, ztpo_kw: float,
-                 farm_kw: float, gpz_out: frozenset[str]) -> None:
+                 farm_kw: float, gpz_out: frozenset[str], gpz_shed: frozenset[str] = frozenset(),
+                 island: bool = False) -> None:
         """Ustawia moce kroku: ``p_node_kw`` > 0 pobór węzła (< 0 oddawanie), ``bg`` – mnożnik tła (0–1),
         ``gpz_out`` – stacje objęte awarią (GPZ lub SE): cała stacja bez napięcia – szyna 110 kV (także przelot
-        linii), transformatory GPZ i zasilanie z sieci krajowej w SE są wyłączone."""
+        linii), transformatory GPZ i zasilanie z sieci krajowej w SE są wyłączone. ``gpz_shed`` – GPZ odłączone przez
+        SCO (tylko transformatory 110/15 kV, przelot linii 110 kV zostaje). ``island`` – praca wyspowa: EC Łęg
+        jest źródłem napięcia i bilansuje swoją część sieci (zamiast zadanej mocy ``chp_kw``)."""
         net = self.net
         p = np.empty(len(net.load))
         q = np.zeros(len(net.load))
@@ -173,11 +180,13 @@ class GridModel:
         net.load["q_mvar"] = q
 
         ps = np.zeros(len(net.sgen))
-        ps[self._sgen_pos] = [chp_kw / 1000, ztpo_kw / 1000, farm_kw / 1000 if self.farm else 0.0]
+        ps[self._sgen_pos] = [0.0 if island else chp_kw / 1000, ztpo_kw / 1000, farm_kw / 1000 if self.farm else 0.0]
         net.sgen["p_mw"] = ps
+        net.gen.at[self._chp_slack, "in_service"] = island
+        net.gen.at[self._chp_slack, "p_mw"] = chp_kw / 1000
 
         ins = net.trafo["in_service"].to_numpy(copy=True)
-        ins[self._gpz_trafo_pos] = [n not in gpz_out for n in self.gpz_names]
+        ins[self._gpz_trafo_pos] = [n not in gpz_out and n not in gpz_shed for n in self.gpz_names]
         net.trafo["in_service"] = ins
         bus_ins = net.bus["in_service"].to_numpy(copy=True)
         bus_ins[self._station_bus_pos] = [n not in gpz_out for n in self._station_names]
@@ -194,7 +203,7 @@ class GridModel:
     def solve(self) -> StepResult:
         """Rozpływ mocy AC; brak zbieżności lub brak zasilania z sieci krajowej (wszystkie SE w awarii)
         → ``pf_ok=False`` i wartości NaN (bez wyjątku)."""
-        if not self.net.ext_grid["in_service"].any():
+        if not self.net.ext_grid["in_service"].any() and not self.net.gen["in_service"].any():
             self._init = "auto"
             return self._nan_result()
         tries = [self._init] if self._init != "results" else ["results", "flat"]
@@ -232,7 +241,10 @@ class GridModel:
             hv_p_mw=net.res_line["p_from_mw"].to_numpy()[line_pos.get_indexer(self._hv_lines)].copy(),
             gpz_loading=dict(zip(self.gpz_names, gpz_tl.tolist())),
             losses_kw=float(losses),
-            pse_import_kw=float(net.res_ext_grid["p_mw"].sum() * 1000),
+            # tylko elementy w pracy (pandapower zostawia stare wyniki wyłączonych)
+            pse_import_kw=float(np.nansum(net.res_ext_grid["p_mw"].to_numpy()[net.ext_grid["in_service"].to_numpy()])
+                                * 1000),
+            island_gen_kw=float(np.nansum(net.res_gen["p_mw"].to_numpy()[net.gen["in_service"].to_numpy()]) * 1000),
         )
 
     def _nan_result(self) -> StepResult:

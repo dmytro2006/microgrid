@@ -140,8 +140,10 @@ def main() -> None:
         gpz_opts = se_opts + node_gpz + [g for g in all_gpz if g not in node_gpz]
         no_kse = st.checkbox("Utrata sieci krajowej (wszystkie SE)", key="outage_all_se", disabled=not outage,
                              help="Awaria stacji PSE Skawina, Wanda i Lubocza: sieć 110 kV Krakowa bez zasilania "
-                                  "z KSE. Elektrociepłownia nie podtrzymuje wyspy miasta (kolejny etap modelu), "
-                                  "więc wszystkie GPZ tracą napięcie.")
+                                  "z KSE. Przy włączonej sieci 110/15 kV miasto pracuje wyspowo z EC Łęg jako "
+                                  "źródłem, a SCO odłącza GPZ (od najdalszych od Łęgu), aż bilans się zamknie – "
+                                  "latem EC daje ok. 60–70 MW, zimą do ok. 260–380 MW. Bez sieci: wszystkie GPZ "
+                                  "bez napięcia.")
         out_gpz = st.multiselect("Stacje objęte awarią (SE i GPZ)", gpz_opts, key="outage_gpz",
                                  disabled=not outage or no_kse,
                                  help="Puste = awaria wszystkich GPZ (blackout). Wybrane stacje tracą napięcie "
@@ -281,9 +283,19 @@ def main() -> None:
             if cfg.outage_gpz:
                 pdata = load_power_data()  # stacje bez linii w OSM są poza siecią także bez awarii – pomijamy je
                 dead = deenergized_stations(pdata, frozenset(cfg.outage_gpz)) - deenergized_stations(pdata, frozenset())
-                hit = sorted(n for n, g in gpz_of_sites().items() if g in dead and n in {x.name for x in sites})
-                scope = (f"stacje {', '.join(cfg.outage_gpz)}; bez napięcia {len(dead)} stacji, "
-                         f"węzły w pracy wyspowej: {', '.join(hit) if hit else 'brak'}")
+                # węzły w pracy wyspowej – z wyników (przy wyspie miasta zależy to od odciążania SCO)
+                hit = sorted(x.name for x in sites if not results[(x.name, strategy)].ts["grid_ok"].all())
+                nr_s = nets.get(strategy)
+                if nr_s is not None and nr_s.island is not None and nr_s.island.any():
+                    off = nr_s.gpz_off[nr_s.island]
+                    n_on = int((~off).sum(axis=1).min())
+                    scope = (f"utrata zasilania z SE ({', '.join(cfg.outage_gpz)}) – wyspa zasilana z EC Łęg; "
+                             f"SCO zostawia zasilone {n_on} z {off.shape[1]} GPZ, odłączone odbiory miasta do "
+                             f"{nr_s.city_unserved_kw.max() / 1000:.0f} MW; węzły w pracy wyspowej: "
+                             f"{', '.join(hit) if hit else 'brak'}")
+                else:
+                    scope = (f"stacje {', '.join(cfg.outage_gpz)}; bez napięcia {len(dead)} stacji, "
+                             f"węzły w pracy wyspowej: {', '.join(hit) if hit else 'brak'}")
             else:
                 scope = "wszystkie GPZ (blackout)"
             st.warning(f"⚠️ Awaria {t0:%d.%m %H:%M} – "

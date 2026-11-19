@@ -80,12 +80,20 @@ def network_summary(nr, dt_h: float) -> dict[str, float]:
     """KPI całej sieci z ``NetworkResults`` (agregacje pomijają kroki bez rozpływu – NaN)."""
     hv = nr.hv_loading
     hv_max = float(np.nanmax(hv)) if hv.size and np.isfinite(hv).any() else float("nan")
+    island = nr.island if getattr(nr, "island", None) is not None else pd.Series(False, index=nr.chp_kw.index)
+    # w wyspie EC daje tyle, ile pobiera wyspa (źródło bilansujące), poza wyspą – według zapotrzebowania na ciepło
+    chp = nr.chp_kw.where(~island, nr.island_gen_kw if getattr(nr, "island_gen_kw", None) is not None else 0.0)
+    unserved = getattr(nr, "city_unserved_kw", None)
+    unserved = unserved if unserved is not None else pd.Series(0.0, index=nr.chp_kw.index)
     return {
         "Obc. linii 110 kV max [%]": hv_max,
         "Straty sieci [MWh]": float(nr.losses_kw.sum(skipna=True) * dt_h / 1000.0),
         "Wymiana wewnętrzna [kWh]": float(nr.internal_exchange_kw.sum(skipna=True) * dt_h),
         "Pobór z PSE max [MW]": float(nr.pse_import_kw.max(skipna=True) / 1000.0),
-        "Produkcja EC Łęg [MWh]": float(nr.chp_kw.sum(skipna=True) * dt_h / 1000.0),
+        "Produkcja EC Łęg [MWh]": float(chp.sum(skipna=True) * dt_h / 1000.0),
+        "Wyspa EC Łęg [h]": float(island.sum() * dt_h),
+        "Odłączone odbiory miasta maks. [MW]": float(unserved.max() / 1000.0),
+        "Energia niedostarczona miastu [MWh]": float(unserved.sum() * dt_h / 1000.0),
     }
 
 

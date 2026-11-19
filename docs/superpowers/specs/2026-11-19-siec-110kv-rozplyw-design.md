@@ -156,3 +156,12 @@ Analiza zdolności przyłączeniowej pokaże, przy jakiej mocy PV to się zmieni
   https://www.parkiet.com/energetyka/art43447501-pge-zaczyna-od-gazu-w-krakowie-a-skonczy-na-hubie-ciepla-dzieki-elektryfikacji
 - ZTPO ok. 65 GWh energii elektrycznej rocznie: https://www.cire.pl/pliki/2/2019/spalarnie_odpadow_komunalnych_w_polsce.pdf
 - Stacje i linie WN: © współtwórcy OpenStreetMap (ODbL), pobrane przez Overpass API 2026-11-19.
+
+## Rozszerzenie (2026-11-19, na prośbę użytkownika): awaria stacji GPZ/SE i wyspa miasta
+
+- Awaria dowolnych stacji (GPZ lub SE): cała stacja bez napięcia; GPZ bez drogi do działającej SE też.
+- Wyspa wokół EC Łęg: źródło napięcia = EC (generator bilansujący), moc dostępna = bieżąca moc EC według
+  zapotrzebowania na ciepło (bez podnoszenia mocy w wyspie) + ZTPO (+ farma w wyspie).
+- SCO: wyłącza transformatory GPZ od najdalszych od Łęgu, zapas 5%, bez przywracania do końca awarii.
+  Decyzje wykonawcy: kolejność wg odległości od źródła (brak danych o nastawach SCO OSD), brak priorytetu
+  dla GPZ z węzłami mikrosieci.
