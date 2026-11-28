@@ -364,7 +364,7 @@ def main() -> None:
             with c2:
                 st.markdown("Cząstki płyną od źródła do odbiorcy; ich prędkość i liczba ∝ moc. "
                             "Kolor PCC: 🟢 niskie → 🔴 przeciążenie (|P_grid| / P_max). Start: chwila szczytu.")
-            st.iframe(animated_map_html(rs, start_k=k_peak, autoplay=False, height=880, nr=nr), height=900)
+            st.iframe(animated_map_html(rs, start_k=k_peak, autoplay=False, height=1200, nr=nr), height=1220)
             k = k_peak
             st.caption(f"Tabela: stan w chwili szczytu {times.iloc[k]:%d.%m %H:%M}")
         else:
